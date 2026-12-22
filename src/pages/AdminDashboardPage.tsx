@@ -154,7 +154,7 @@ export function AdminDashboardPage({
     (Partial<TeacherAccount> & { password?: string }) | null
   >(null);
 
-  const isAdmin = sessionInfo?.role === 'admin';
+  const isAdmin = sessionInfo ? sessionInfo.role === 'admin' : adminToken.startsWith('ADM-');
 
   const showToast = (msg: string) => {
     setToast(msg);
