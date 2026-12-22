@@ -1,19 +1,26 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Header } from './components/Header';
 import { ServerSetupModal } from './components/ServerSetupModal';
 import { AccessCodePage } from './pages/AccessCodePage';
-import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { AdminLoginPage } from './pages/AdminLoginPage';
 import { CompletionPage } from './pages/CompletionPage';
 import { ExamPage } from './pages/ExamPage';
 import { LandingPage } from './pages/LandingPage';
-import { StudentPortalPage } from './pages/StudentPortalPage';
 import { StudentRegisterPage } from './pages/StudentRegisterPage';
+
+const AdminDashboardPage = lazy(() =>
+  import('./pages/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage }))
+);
+const StudentPortalPage = lazy(() =>
+  import('./pages/StudentPortalPage').then((m) => ({ default: m.StudentPortalPage }))
+);
 import {
   clearExamSnapshot,
   getAdminToken,
+  getCachedPublicConfig,
   loadExamSnapshot,
   setAdminToken as persistAdminToken,
+  setCachedPublicConfig,
 } from './services/storage';
 import { adminLogout, isApiConfigured, logViolation, pingServer } from './services/api';
 import type {
@@ -31,7 +38,7 @@ export function App() {
   const [view, setView] = useState<AppView>('landing');
   const [selectedType, setSelectedType] = useState<AssessmentType>('TJB');
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>('informatics');
-  const [config, setConfig] = useState<PublicConfig | null>(null);
+  const [config, setConfig] = useState<PublicConfig | null>(() => getCachedPublicConfig());
   const [serverConfigured, setServerConfigured] = useState<boolean>(isApiConfigured());
   const [serverConnected, setServerConnected] = useState<boolean>(false);
   const [serverChecking, setServerChecking] = useState<boolean>(isApiConfigured());
@@ -67,6 +74,7 @@ export function App() {
       const res = await pingServer();
       if (res.ok && res.config) {
         setConfig(res.config);
+        setCachedPublicConfig(res.config);
         setServerConnected(true);
       } else {
         setServerConnected(false);
@@ -269,25 +277,29 @@ export function App() {
       )}
 
       {view === 'student_portal' && studentPortalData && (
-        <StudentPortalPage
-          data={studentPortalData}
-          onLogout={() => {
-            setStudentPortalData(null);
-            setView('landing');
-          }}
-        />
+        <Suspense fallback={<div className="p-12 text-center text-sm font-semibold">Жүктелуде...</div>}>
+          <StudentPortalPage
+            data={studentPortalData}
+            onLogout={() => {
+              setStudentPortalData(null);
+              setView('landing');
+            }}
+          />
+        </Suspense>
       )}
 
       {view === 'admin_dashboard' && adminToken && (
-        <AdminDashboardPage
-          adminToken={adminToken}
-          onLogout={() => {
-            setAdminToken('');
-            setView('landing');
-          }}
-          onConfigUpdated={() => void loadConfig()}
-          onOpenApiSetup={() => setApiModalOpen(true)}
-        />
+        <Suspense fallback={<div className="p-12 text-center text-sm font-semibold">Жүктелуде...</div>}>
+          <AdminDashboardPage
+            adminToken={adminToken}
+            onLogout={() => {
+              setAdminToken('');
+              setView('landing');
+            }}
+            onConfigUpdated={() => void loadConfig()}
+            onOpenApiSetup={() => setApiModalOpen(true)}
+          />
+        </Suspense>
       )}
 
       <ServerSetupModal

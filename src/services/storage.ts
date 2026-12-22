@@ -1,4 +1,4 @@
-import type { LocalExamSnapshot } from '../types';
+import type { LocalExamSnapshot, PublicConfig } from '../types';
 
 const KEYS = {
   API_URL: 'bjbtjb_apps_script_url',
@@ -9,6 +9,7 @@ const KEYS = {
   SESSION_MARKER: 'bjbtjb_session_alive',
   UNLOCK_TOKENS: 'bjbtjb_unlock_tokens',
   ADMIN_TOKEN: 'bjbtjb_admin_token',
+  CACHED_CONFIG: 'bjbtjb_cached_config',
 };
 
 export function getStoredApiUrl(): string {
@@ -109,6 +110,20 @@ export function getAdminToken(): string {
 export function setAdminToken(token: string): void {
   if (!token) safeRemove(sessionStorage, KEYS.ADMIN_TOKEN);
   else safeSet(sessionStorage, KEYS.ADMIN_TOKEN, token);
+}
+
+export function getCachedPublicConfig(): PublicConfig | null {
+  const raw = safeGet(localStorage, KEYS.CACHED_CONFIG);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as PublicConfig;
+  } catch {
+    return null;
+  }
+}
+
+export function setCachedPublicConfig(config: PublicConfig): void {
+  safeSet(localStorage, KEYS.CACHED_CONFIG, JSON.stringify(config));
 }
 
 function safeGet(store: Storage, key: string): string | null {

@@ -1,4 +1,3 @@
-import * as XLSX from 'xlsx';
 import type { AdminAttempt, Language } from '../types';
 import { getTranslation, type TranslationKey } from '../translations';
 
@@ -74,9 +73,10 @@ export function exportAttemptsToCsv(attempts: AdminAttempt[], lang: Language): v
   URL.revokeObjectURL(url);
 }
 
-export function exportAttemptsToExcel(attempts: AdminAttempt[], lang: Language): void {
+export async function exportAttemptsToExcel(attempts: AdminAttempt[], lang: Language): Promise<void> {
   const rows = buildRows(attempts, lang);
   if (rows.length === 0) return;
+  const XLSX = await import('xlsx');
   const ws = XLSX.utils.json_to_sheet(rows);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, lang === 'kk' ? 'Нәтижелер' : 'Результаты');

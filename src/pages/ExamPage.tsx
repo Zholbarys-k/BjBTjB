@@ -323,7 +323,7 @@ export function ExamPage({
     onUnloadBeacon: handleUnloadBeacon,
   });
 
-  // Periodic server heartbeat every 15 seconds
+  // Periodic server heartbeat every 30 seconds (avoids saturating Apps Script under full-class load)
   useEffect(() => {
     const id = window.setInterval(async () => {
       if (isSubmittingRef.current || !navigator.onLine) return;
@@ -360,7 +360,7 @@ export function ExamPage({
       } catch {
         setSaveState(navigator.onLine ? 'error' : 'offline');
       }
-    }, 15000);
+    }, 30000);
     return () => window.clearInterval(id);
   }, [attempt, onFinish, persistLocalSnapshot]);
 

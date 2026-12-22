@@ -39,37 +39,46 @@ export function isApiConfigured(): boolean {
 export async function postApi<T extends ApiBaseResponse>(
   action: string,
   payload: Record<string, unknown> = {},
-  overrideUrl?: string
+  overrideUrl?: string,
+  retries = 0
 ): Promise<T> {
   const url = (overrideUrl ?? getStoredApiUrl()).trim();
   if (!url) {
     throw new ApiNotConfiguredError();
   }
 
-  const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 20000);
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 30000);
 
-  try {
-    // text/plain avoids CORS preflight OPTIONS requests, which Google Apps Script does not handle
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'text/plain;charset=utf-8',
-      },
-      body: JSON.stringify({ action, ...payload }),
-      redirect: 'follow',
-      signal: controller.signal,
-    });
+    try {
+      // text/plain avoids CORS preflight OPTIONS requests, which Google Apps Script does not handle
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'text/plain;charset=utf-8',
+        },
+        body: JSON.stringify({ action, ...payload }),
+        redirect: 'follow',
+        signal: controller.signal,
+      });
 
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+
+      return (await res.json()) as T;
+    } catch (err) {
+      lastError = err;
+      if (attempt < retries) {
+        await new Promise((r) => window.setTimeout(r, 700));
+      }
+    } finally {
+      window.clearTimeout(timeout);
     }
-
-    const data = (await res.json()) as T;
-    return data;
-  } finally {
-    window.clearTimeout(timeout);
   }
+  throw lastError;
 }
 
 export function sendBeaconEvent(action: string, payload: Record<string, unknown>): boolean {
@@ -92,7 +101,7 @@ export async function pingServer(overrideUrl?: string) {
     serverTime: string;
     serverTimeMs: number;
     config: PublicConfig;
-  }>('getPublicConfig', {}, overrideUrl);
+  }>('getPublicConfig', {}, overrideUrl, 1);
 }
 
 export async function verifyAccessCode(assessmentType: AssessmentType, code: string) {

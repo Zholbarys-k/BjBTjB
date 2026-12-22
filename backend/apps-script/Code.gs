@@ -235,9 +235,9 @@ function doPost(e) {
     const body = JSON.parse(raw);
     const action = String(body.action || '');
 
-    // Read-only actions don't strictly need a write lock
+    // Lock only actions that insert rows, rotate shared variant counter, or mutate admin tables
     const writeActions = [
-      'verifyAccessCode', 'startAttempt', 'saveAnswers', 'heartbeat',
+      'verifyAccessCode', 'startAttempt',
       'logViolation', 'submitAttempt', 'adminLogin', 'teacherLogin', 'adminLogout',
       'adminGradeAttempt', 'adminUnlockAttempt', 'adminDeleteAttempt',
       'adminUpdateSettings', 'adminSaveQuestion', 'adminDeleteQuestion',
@@ -363,6 +363,12 @@ function doPost(e) {
 // ======================= PUBLIC CONFIG =======================
 
 function getPublicConfig_() {
+  const cache = CacheService.getScriptCache();
+  const cached = cache.get('public_config_v2');
+  if (cached) {
+    try { return JSON.parse(cached); } catch (_) {}
+  }
+
   const s = getSettingsMap_();
   const props = PropertiesService.getScriptProperties();
   const subjects = getSubjects_().filter(function (sub) { return sub.active; });
@@ -378,7 +384,10 @@ function getPublicConfig_() {
     questionStats[key].maxScore += Number(q.points || 0);
   });
 
-  return {
+  const bjbInf10 = questionStats['informatics|10|BJB'] || { count: 18, maxScore: 30 };
+  const tjbInf10 = questionStats['informatics|10|TJB'] || { count: 18, maxScore: 30 };
+
+  const cfg = {
     bjbOpen: s.bjbOpen !== 'false',
     tjbOpen: s.tjbOpen !== 'false',
     bjbDurationMin: Number(s.bjbDurationMin || 40),
@@ -394,15 +403,24 @@ function getPublicConfig_() {
     platformTitle: s.platformTitle || 'БЖБ / ТЖБ ONLINE',
     subjectKk: s.subjectKk || 'Информатика',
     subjectRu: s.subjectRu || 'Информатика',
-    bjbQuestionCount: getQuestionsFor_('BJB', 'I', 'informatics', '10').length,
-    tjbQuestionCount: getQuestionsFor_('TJB', 'I', 'informatics', '10').length,
-    bjbMaxScore: sumMaxScore_(getQuestionsFor_('BJB', 'I', 'informatics', '10')),
-    tjbMaxScore: sumMaxScore_(getQuestionsFor_('TJB', 'I', 'informatics', '10')),
+    bjbQuestionCount: bjbInf10.count,
+    tjbQuestionCount: tjbInf10.count,
+    bjbMaxScore: bjbInf10.maxScore,
+    tjbMaxScore: tjbInf10.maxScore,
     adminConfigured: Boolean(props.getProperty('ADMIN_CODE_HASH')),
     subjects: subjects,
     classes: classes,
     questionStats: questionStats,
   };
+
+  try { cache.put('public_config_v2', JSON.stringify(cfg), 300); } catch (_) {}
+  return cfg;
+}
+
+function invalidateConfigCache_() {
+  try {
+    CacheService.getScriptCache().removeAll(['public_config_v2', 'all_questions_v2']);
+  } catch (_) {}
 }
 
 // ======================= ACCESS CODE CHECK =======================
@@ -1592,6 +1610,7 @@ function handleAdminUpdateSettings_(body) {
     props.setProperty('ADMIN_CODE_HASH', hashSecret_(String(s.newAdminCode).trim()));
   }
 
+  invalidateConfigCache_();
   return { ok: true, settings: getPublicConfig_(), serverTime: nowIso_() };
 }
 
@@ -1645,6 +1664,7 @@ function handleAdminSaveQuestion_(body) {
     appendRowObject_(sheet, record);
   }
 
+  invalidateConfigCache_();
   return { ok: true, questions: getAllQuestions_(), serverTime: nowIso_() };
 }
 
@@ -1656,6 +1676,7 @@ function handleAdminDeleteQuestion_(body) {
   const existing = rows.find(function (r) { return r.id === id; });
   if (!existing) return { ok: false, error: 'NOT_FOUND' };
   sheet.deleteRow(existing._rowIndex);
+  invalidateConfigCache_();
   return { ok: true, questions: getAllQuestions_(), serverTime: nowIso_() };
 }
 
@@ -1666,6 +1687,7 @@ function handleAdminResetQuestions_(body) {
     sheet.deleteRows(2, sheet.getLastRow() - 1);
   }
   seedDefaultQuestions_();
+  invalidateConfigCache_();
   return { ok: true, questions: getAllQuestions_(), serverTime: nowIso_() };
 }
 
@@ -1792,6 +1814,7 @@ function handleAdminSaveSubject_(body) {
   if (existing) updateRowByIndex_(sheet, existing._rowIndex, record);
   else appendRowObject_(sheet, record);
 
+  invalidateConfigCache_();
   return { ok: true, subjects: getSubjects_(), serverTime: nowIso_() };
 }
 
@@ -1803,6 +1826,7 @@ function handleAdminDeleteSubject_(body) {
   const existing = rows.find(function (r) { return r.id === id; });
   if (!existing) return { ok: false, error: 'NOT_FOUND' };
   sheet.deleteRow(existing._rowIndex);
+  invalidateConfigCache_();
   return { ok: true, subjects: getSubjects_(), serverTime: nowIso_() };
 }
 
@@ -1827,6 +1851,7 @@ function handleAdminSaveClass_(body) {
   if (existing) updateRowByIndex_(sheet, existing._rowIndex, record);
   else appendRowObject_(sheet, record);
 
+  invalidateConfigCache_();
   return { ok: true, classes: getClasses_(), serverTime: nowIso_() };
 }
 
@@ -1838,6 +1863,7 @@ function handleAdminDeleteClass_(body) {
   const existing = rows.find(function (r) { return r.id === id; });
   if (!existing) return { ok: false, error: 'NOT_FOUND' };
   sheet.deleteRow(existing._rowIndex);
+  invalidateConfigCache_();
   return { ok: true, classes: getClasses_(), serverTime: nowIso_() };
 }
 
@@ -1923,14 +1949,21 @@ function handleAdminClearLogs_(body) {
 // ======================= QUESTIONS HELPERS =======================
 
 function getAllQuestions_() {
+  const cache = CacheService.getScriptCache();
+  const cached = cache.get('all_questions_v2');
+  if (cached) {
+    try { return JSON.parse(cached); } catch (_) {}
+  }
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.QUESTIONS);
-  return readTable_(sheet).map(parseQuestionRow_).sort(function (a, b) {
+  const list = readTable_(sheet).map(parseQuestionRow_).sort(function (a, b) {
     if (a.subjectId !== b.subjectId) return a.subjectId.localeCompare(b.subjectId);
     if (a.grade !== b.grade) return a.grade.localeCompare(b.grade);
     if (a.assessmentType !== b.assessmentType) return a.assessmentType.localeCompare(b.assessmentType);
     if (a.variant !== b.variant) return a.variant.localeCompare(b.variant);
     return a.order - b.order;
   });
+  try { cache.put('all_questions_v2', JSON.stringify(list), 300); } catch (_) {}
+  return list;
 }
 
 function getQuestionsFor_(assessmentType, variant, subjectId, grade) {

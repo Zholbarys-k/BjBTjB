@@ -982,7 +982,7 @@ export function AdminDashboardPage({
                   <button
                     type="button"
                     disabled={filteredAttempts.length === 0}
-                    onClick={() => exportAttemptsToExcel(filteredAttempts, lang)}
+                    onClick={() => void exportAttemptsToExcel(filteredAttempts, lang)}
                     className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 text-xs font-bold text-emerald-700 hover:bg-emerald-500/20 disabled:opacity-40 dark:text-emerald-300 cursor-pointer"
                   >
                     <FileSpreadsheet className="h-3.5 w-3.5" />
