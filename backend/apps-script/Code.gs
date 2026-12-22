@@ -28,7 +28,7 @@ const DEFAULT_SETTINGS = {
   tjbOpen: 'true',
   bjbDurationMin: '40',
   tjbDurationMin: '40',
-  bjbAccessEnabled: 'false',
+  bjbAccessEnabled: 'true',
   tjbAccessEnabled: 'true',
   showScoreToStudent: 'true',
   showAnswersToStudent: 'false',
@@ -96,6 +96,12 @@ function setupDatabase() {
   if (!props.getProperty('TJB_ACCESS_HASH')) {
     const tjbCode = props.getProperty('TJB_INIT_CODE') || '2281';
     props.setProperty('TJB_ACCESS_HASH', hashSecret_(tjbCode));
+  }
+
+  // БЖБ кіру коды (әдепкі: Script Properties ішіндегі BJB_INIT_CODE немесе 7056850100)
+  if (!props.getProperty('BJB_ACCESS_HASH')) {
+    const bjbCode = props.getProperty('BJB_INIT_CODE') || '7056850100';
+    props.setProperty('BJB_ACCESS_HASH', hashSecret_(bjbCode));
   }
 
   // Мұғалім панелі коды (Міндетті түрде Script Properties-тегі ADMIN_INIT_CODE арқылы немесе setAdminCode() функциясымен өзгертіңіз!)
