@@ -226,7 +226,70 @@ export type AppView =
   | 'exam'
   | 'complete'
   | 'admin_login'
-  | 'admin_dashboard';
+  | 'admin_dashboard'
+  | 'student_portal';
+
+export interface StudentPortalTask {
+  id: string;
+  promptKk: string;
+  promptRu: string;
+  points: number;
+  manualReview: boolean;
+  studentAnswer: AnswerValue | undefined;
+  earned: number | undefined;
+  correctAnswer?: number | number[] | string | string[];
+  explanationKk?: string;
+  explanationRu?: string;
+}
+
+export interface StudentPortalAttempt {
+  attemptId: string;
+  fullName: string;
+  className: string;
+  subjectId: string;
+  subject: string;
+  assessmentType: AssessmentType;
+  variant: VariantType;
+  status: AttemptStatus;
+  autoScore: number;
+  manualScore: number;
+  totalScore: number;
+  maxScore: number;
+  percentage: number;
+  grade: string;
+  durationSec: number;
+  startedAt: string;
+  finishedAt: string;
+  teacherComment: string;
+  tasks: StudentPortalTask[];
+}
+
+export interface StudentRankingEntry {
+  fullName: string;
+  className: string;
+  subjectId: string;
+  subject: string;
+  assessmentType: AssessmentType;
+  totalScore: number;
+  maxScore: number;
+  percentage: number;
+  grade: string;
+  isMe: boolean;
+}
+
+export interface StudentPortalData {
+  student: { fullName: string; className: string };
+  myStats: {
+    totalWorks: number;
+    avgPercentage: number;
+    qualityPercentage: number;
+    highQualityCount: number;
+  };
+  myAttempts: StudentPortalAttempt[];
+  rankings: StudentRankingEntry[];
+  subjects: SubjectItem[];
+  showAnswers: boolean;
+}
 
 export interface LocalExamSnapshot {
   attempt: ActiveAttempt;

@@ -7,6 +7,7 @@ import { AdminLoginPage } from './pages/AdminLoginPage';
 import { CompletionPage } from './pages/CompletionPage';
 import { ExamPage } from './pages/ExamPage';
 import { LandingPage } from './pages/LandingPage';
+import { StudentPortalPage } from './pages/StudentPortalPage';
 import { StudentRegisterPage } from './pages/StudentRegisterPage';
 import { isApiConfigured, logViolation, pingServer } from './services/api';
 import {
@@ -20,6 +21,7 @@ import type {
   AppView,
   AssessmentType,
   PublicConfig,
+  StudentPortalData,
   StudentQuestion,
   SubmissionSummary,
 } from './types';
@@ -46,8 +48,9 @@ export function App() {
   // Completion summary
   const [summary, setSummary] = useState<SubmissionSummary | null>(null);
 
-  // Admin auth
+  // Admin auth & Student Portal state
   const [adminToken, setAdminToken] = useState<string>(() => getAdminToken());
+  const [studentPortalData, setStudentPortalData] = useState<StudentPortalData | null>(null);
 
   const loadConfig = useCallback(async () => {
     const configured = isApiConfigured();
@@ -229,12 +232,27 @@ export function App() {
 
       {view === 'admin_login' && (
         <AdminLoginPage
+          config={config}
           onSuccess={(tok) => {
             setAdminToken(tok);
             setView('admin_dashboard');
           }}
+          onStudentSuccess={(portalData) => {
+            setStudentPortalData(portalData);
+            setView('student_portal');
+          }}
           onBack={() => setView('landing')}
           onOpenApiSetup={() => setApiModalOpen(true)}
+        />
+      )}
+
+      {view === 'student_portal' && studentPortalData && (
+        <StudentPortalPage
+          data={studentPortalData}
+          onLogout={() => {
+            setStudentPortalData(null);
+            setView('landing');
+          }}
         />
       )}
 

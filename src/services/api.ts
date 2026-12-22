@@ -9,6 +9,7 @@ import type {
   ClassItem,
   PublicConfig,
   StaffSessionInfo,
+  StudentPortalData,
   StudentQuestion,
   SubjectItem,
   SubmissionSummary,
@@ -204,6 +205,13 @@ export async function submitAttempt(params: {
     alreadySubmitted?: boolean;
     summary?: SubmissionSummary;
   }>('submitAttempt', params);
+}
+
+export async function studentGetPortal(fullName: string, className: string) {
+  return postApi<{ ok: boolean; error?: string; message?: string } & Partial<StudentPortalData>>(
+    'studentGetPortal',
+    { fullName, className }
+  );
 }
 
 export async function adminLogin(code: string) {

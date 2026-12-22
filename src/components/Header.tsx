@@ -1,4 +1,4 @@
-import { ShieldCheck } from 'lucide-react';
+import { LogIn } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { ThemeToggle } from './ThemeToggle';
@@ -63,8 +63,8 @@ export function Header({
                   : 'border-indigo-500/30 bg-indigo-500/10 text-indigo-700 hover:bg-indigo-500/15'
               }`}
             >
-              <ShieldCheck className="h-4 w-4" />
-              <span className="hidden sm:inline">{t('teacherLoginBtn')}</span>
+              <LogIn className="h-4 w-4" />
+              <span>{t('teacherLoginBtn')}</span>
             </button>
           )}
 

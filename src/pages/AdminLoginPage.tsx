@@ -1,44 +1,114 @@
 import { useState, type FormEvent } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowLeft, KeyRound, Loader2, Settings2, ShieldCheck, UserCheck } from 'lucide-react';
+import {
+  ArrowLeft,
+  GraduationCap,
+  KeyRound,
+  Loader2,
+  Settings2,
+  ShieldCheck,
+  UserCheck,
+} from 'lucide-react';
 import { AnimatedBackground } from '../components/AnimatedBackground';
 import { useLanguage } from '../hooks/useLanguage';
-import { adminLogin, ApiNotConfiguredError, isApiConfigured, teacherLogin } from '../services/api';
+import {
+  adminLogin,
+  ApiNotConfiguredError,
+  isApiConfigured,
+  studentGetPortal,
+  teacherLogin,
+} from '../services/api';
 import { setAdminToken } from '../services/storage';
+import type { PublicConfig, StudentPortalData } from '../types';
+
+const FALLBACK_CLASSES = ['7 «А»', '8 «А»', '9 «А»', '10 «А»', '10 «Б»', '11 «А»'];
 
 interface AdminLoginPageProps {
+  config: PublicConfig | null;
   onSuccess: (token: string) => void;
+  onStudentSuccess: (data: StudentPortalData) => void;
   onBack: () => void;
   onOpenApiSetup: () => void;
 }
 
-export function AdminLoginPage({ onSuccess, onBack, onOpenApiSetup }: AdminLoginPageProps) {
+export function AdminLoginPage({
+  config,
+  onSuccess,
+  onStudentSuccess,
+  onBack,
+  onOpenApiSetup,
+}: AdminLoginPageProps) {
   const { t } = useLanguage();
-  const [mode, setMode] = useState<'teacher' | 'admin'>('teacher');
+  const [mode, setMode] = useState<'student' | 'teacher' | 'admin'>('student');
+
+  // Student fields
+  const [studentName, setStudentName] = useState('');
+  const [studentClass, setStudentClass] = useState('');
+  const [customClass, setCustomClass] = useState('');
+
+  // Teacher fields
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+
+  // Admin field
   const [code, setCode] = useState('');
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  const classOptions =
+    config?.classes && config.classes.length > 0
+      ? config.classes.map((c) => c.name)
+      : FALLBACK_CLASSES;
+
+  const resolvedStudentClass =
+    studentClass === '__custom__' ? customClass.trim() : studentClass.trim();
+
+  const canSubmit =
+    mode === 'student'
+      ? studentName.trim().split(/\s+/).filter(Boolean).length >= 2 &&
+        resolvedStudentClass.length > 0
+      : mode === 'teacher'
+        ? Boolean(username.trim() && password)
+        : Boolean(code.trim());
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (loading) return;
+    if (loading || !canSubmit) return;
 
     if (!isApiConfigured()) {
       setError(t('serverNotConfiguredTitle'));
       return;
     }
 
-    if (mode === 'teacher' && (!username.trim() || !password)) return;
-    if (mode === 'admin' && !code.trim()) return;
-
     setLoading(true);
     setError('');
+
     try {
-      const res = mode === 'teacher'
-        ? await teacherLogin(username.trim(), password)
-        : await adminLogin(code.trim());
+      if (mode === 'student') {
+        const res = await studentGetPortal(
+          studentName.trim().replace(/\s+/g, ' '),
+          resolvedStudentClass
+        );
+        if (res.ok && res.student && res.myStats && res.myAttempts && res.rankings) {
+          onStudentSuccess({
+            student: res.student,
+            myStats: res.myStats,
+            myAttempts: res.myAttempts,
+            rankings: res.rankings,
+            subjects: res.subjects || [],
+            showAnswers: Boolean(res.showAnswers),
+          });
+          return;
+        }
+        setError(res.message || t('connectionFail'));
+        return;
+      }
+
+      const res =
+        mode === 'teacher'
+          ? await teacherLogin(username.trim(), password)
+          : await adminLogin(code.trim());
 
       if (res.ok && res.adminToken) {
         setAdminToken(res.adminToken);
@@ -53,9 +123,6 @@ export function AdminLoginPage({ onSuccess, onBack, onOpenApiSetup }: AdminLogin
       setLoading(false);
     }
   };
-
-  const canSubmit =
-    mode === 'teacher' ? Boolean(username.trim() && password) : Boolean(code.trim());
 
   return (
     <div className="relative flex min-h-[calc(100dvh-68px)] items-center justify-center px-4 py-10 text-white">
@@ -76,18 +143,34 @@ export function AdminLoginPage({ onSuccess, onBack, onOpenApiSetup }: AdminLogin
         </button>
 
         <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 shadow-lg shadow-indigo-500/30">
-          {mode === 'teacher' ? (
+          {mode === 'student' ? (
+            <GraduationCap className="h-7 w-7 text-white" />
+          ) : mode === 'teacher' ? (
             <UserCheck className="h-7 w-7 text-white" />
           ) : (
             <ShieldCheck className="h-7 w-7 text-white" />
           )}
         </div>
 
-        <h1 className="font-display text-2xl font-extrabold">{t('staffLoginTitle')}</h1>
-        <p className="mt-1.5 text-sm text-slate-300">{t('adminLoginSubtitle')}</p>
+        <h1 className="font-display text-2xl font-extrabold">{t('loginTitle')}</h1>
+        <p className="mt-1.5 text-sm text-slate-300">{t('loginSubtitle')}</p>
 
-        {/* Mode Tabs: Teacher vs Admin */}
-        <div className="mt-5 grid grid-cols-2 gap-1.5 rounded-2xl border border-white/15 bg-white/5 p-1">
+        {/* 3 Role Tabs */}
+        <div className="mt-5 grid grid-cols-3 gap-1.5 rounded-2xl border border-white/15 bg-white/5 p-1">
+          <button
+            type="button"
+            onClick={() => {
+              setMode('student');
+              setError('');
+            }}
+            className={`min-h-[40px] rounded-xl text-xs font-extrabold transition cursor-pointer ${
+              mode === 'student'
+                ? 'bg-cyan-600 text-white shadow'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            {t('roleStudentTab')}
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -100,7 +183,7 @@ export function AdminLoginPage({ onSuccess, onBack, onOpenApiSetup }: AdminLogin
                 : 'text-slate-300 hover:text-white'
             }`}
           >
-            {t('teacherTabLogin')}
+            {t('roleTeacherTab')}
           </button>
           <button
             type="button"
@@ -114,7 +197,7 @@ export function AdminLoginPage({ onSuccess, onBack, onOpenApiSetup }: AdminLogin
                 : 'text-slate-300 hover:text-white'
             }`}
           >
-            {t('adminTabLogin')}
+            {t('roleAdminTab')}
           </button>
         </div>
 
@@ -133,7 +216,54 @@ export function AdminLoginPage({ onSuccess, onBack, onOpenApiSetup }: AdminLogin
         )}
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          {mode === 'teacher' ? (
+          {mode === 'student' && (
+            <>
+              <div>
+                <label htmlFor="portal-fullname" className="mb-1.5 block text-xs font-bold text-slate-300">
+                  {t('fullNameLabel')}
+                </label>
+                <input
+                  id="portal-fullname"
+                  type="text"
+                  value={studentName}
+                  onChange={(e) => setStudentName(e.target.value)}
+                  placeholder={t('fullNamePlaceholder')}
+                  autoFocus
+                  className="min-h-[50px] w-full rounded-2xl border border-white/15 bg-white/10 px-4 text-base text-white placeholder-slate-400 outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/30"
+                />
+              </div>
+              <div>
+                <label htmlFor="portal-class" className="mb-1.5 block text-xs font-bold text-slate-300">
+                  {t('classLabel')}
+                </label>
+                <select
+                  id="portal-class"
+                  value={studentClass}
+                  onChange={(e) => setStudentClass(e.target.value)}
+                  className="min-h-[50px] w-full rounded-2xl border border-white/15 bg-slate-800 px-4 text-base text-white outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/30"
+                >
+                  <option value="">{t('classSelectPlaceholder')}</option>
+                  {classOptions.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                  <option value="__custom__">{t('classCustomOption')}</option>
+                </select>
+                {studentClass === '__custom__' && (
+                  <input
+                    type="text"
+                    value={customClass}
+                    onChange={(e) => setCustomClass(e.target.value)}
+                    placeholder={t('classCustomPlaceholder')}
+                    className="mt-2.5 min-h-[46px] w-full rounded-2xl border border-white/15 bg-white/10 px-4 text-sm text-white placeholder-slate-400 outline-none focus:border-cyan-400"
+                  />
+                )}
+              </div>
+            </>
+          )}
+
+          {mode === 'teacher' && (
             <>
               <div>
                 <label htmlFor="teacher-username" className="mb-1.5 block text-xs font-bold text-slate-300">
@@ -165,7 +295,9 @@ export function AdminLoginPage({ onSuccess, onBack, onOpenApiSetup }: AdminLogin
                 />
               </div>
             </>
-          ) : (
+          )}
+
+          {mode === 'admin' && (
             <div>
               <label htmlFor="admin-code-input" className="mb-1.5 block text-xs font-bold text-slate-300">
                 {t('adminCodePlaceholder')}
@@ -198,7 +330,7 @@ export function AdminLoginPage({ onSuccess, onBack, onOpenApiSetup }: AdminLogin
             className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 text-base font-extrabold text-white shadow-xl shadow-indigo-500/25 transition hover:brightness-110 disabled:opacity-45 cursor-pointer"
           >
             {loading && <Loader2 className="h-5 w-5 animate-spin" />}
-            {t('adminLoginBtn')}
+            {mode === 'student' ? t('studentLoginBtn') : t('adminLoginBtn')}
           </button>
         </form>
 

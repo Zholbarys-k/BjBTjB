@@ -283,6 +283,9 @@ function doPost(e) {
       case 'submitAttempt':
         return jsonResponse_(handleSubmitAttempt_(body));
 
+      case 'studentGetPortal':
+        return jsonResponse_(handleStudentGetPortal_(body));
+
       case 'adminLogin':
         return jsonResponse_(handleAdminLogin_(body));
 
@@ -1050,6 +1053,127 @@ function buildStudentSummary_(row) {
   return summary;
 }
 
+// ======================= STUDENT PORTAL =======================
+
+function handleStudentGetPortal_(body) {
+  const fullName = String(body.fullName || '').trim().replace(/\s+/g, ' ');
+  const className = String(body.className || '').trim().replace(/\s+/g, ' ');
+  if (fullName.split(' ').filter(Boolean).length < 2 || !className) {
+    return {
+      ok: false,
+      error: 'INVALID_STUDENT',
+      message: 'Аты-жөні (кемінде 2 сөз) мен сыныбын енгізіңіз.',
+    };
+  }
+
+  const norm = function (v) {
+    return String(v || '').toLowerCase().replace(/[«»"'`()]/g, '').replace(/\s+/g, ' ').trim();
+  };
+  const targetName = norm(fullName);
+  const targetClass = norm(className);
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const rows = readTable_(ss.getSheetByName(SHEETS.ATTEMPTS));
+  const settings = getSettingsMap_();
+  const showAnswers = settings.showAnswersToStudent === 'true';
+
+  const myRows = rows.filter(function (r) {
+    return norm(r.fullName) === targetName && norm(r.className) === targetClass;
+  });
+
+  const myAttempts = myRows.map(function (r) {
+    const subjectId = String(r.subjectId || 'informatics');
+    const gradeLevel = String(r.gradeLevel || '10');
+    const questions = getQuestionsFor_(r.assessmentType, r.variant, subjectId, gradeLevel);
+    const answers = safeJsonParse_(r.answersJson, {});
+    const autoScores = safeJsonParse_(r.autoScoresJson, {});
+    const manualScores = safeJsonParse_(r.manualScoresJson, {});
+
+    const tasks = questions.map(function (q) {
+      const item = {
+        id: q.id,
+        promptKk: q.promptKk,
+        promptRu: q.promptRu,
+        points: q.points,
+        manualReview: q.manualReview,
+        studentAnswer: answers[q.id],
+        earned: q.manualReview ? manualScores[q.id] : autoScores[q.id],
+      };
+      if (showAnswers) {
+        item.correctAnswer = q.correctAnswer;
+        item.explanationKk = q.explanationKk;
+        item.explanationRu = q.explanationRu;
+      }
+      return item;
+    });
+
+    return {
+      attemptId: r.attemptId,
+      fullName: r.fullName,
+      className: r.className,
+      subjectId: subjectId,
+      subject: r.subject || 'Информатика',
+      assessmentType: r.assessmentType,
+      variant: r.variant,
+      status: r.status,
+      autoScore: Number(r.autoScore || 0),
+      manualScore: Number(r.manualScore || 0),
+      totalScore: Number(r.totalScore || 0),
+      maxScore: Number(r.maxScore || 0),
+      percentage: Number(r.percentage || 0),
+      grade: String(r.grade || ''),
+      durationSec: Number(r.durationSec || 0),
+      startedAt: r.startedAt,
+      finishedAt: r.finishedAt,
+      teacherComment: r.teacherComment || '',
+      tasks: tasks,
+    };
+  }).reverse();
+
+  // Compute student's own stats & quality of knowledge (Білім сапасы = share of 4 & 5 grades / avg %)
+  const graded = myAttempts.filter(function (a) { return a.status !== 'in_progress'; });
+  const avgPct = graded.length > 0
+    ? Math.round(graded.reduce(function (s, a) { return s + a.percentage; }, 0) / graded.length * 10) / 10
+    : 0;
+  const highQualityCount = graded.filter(function (a) { return a.grade === '4' || a.grade === '5'; }).length;
+  const qualityPct = graded.length > 0 ? Math.round((highQualityCount / graded.length) * 100) : 0;
+
+  // Subject leaderboard (NEVER exposes other students' individual answers)
+  const rankings = rows
+    .filter(function (r) { return r.status !== 'in_progress'; })
+    .map(function (r) {
+      return {
+        fullName: r.fullName,
+        className: r.className,
+        subjectId: String(r.subjectId || 'informatics'),
+        subject: r.subject || 'Информатика',
+        assessmentType: r.assessmentType,
+        totalScore: Number(r.totalScore || 0),
+        maxScore: Number(r.maxScore || 0),
+        percentage: Number(r.percentage || 0),
+        grade: String(r.grade || ''),
+        isMe: norm(r.fullName) === targetName && norm(r.className) === targetClass,
+      };
+    })
+    .sort(function (a, b) { return b.percentage - a.percentage || b.totalScore - a.totalScore; });
+
+  return {
+    ok: true,
+    student: { fullName: fullName, className: className },
+    myStats: {
+      totalWorks: graded.length,
+      avgPercentage: avgPct,
+      qualityPercentage: qualityPct,
+      highQualityCount: highQualityCount,
+    },
+    myAttempts: myAttempts,
+    rankings: rankings,
+    subjects: getSubjects_().filter(function (sub) { return sub.active; }),
+    showAnswers: showAnswers,
+    serverTime: nowIso_(),
+  };
+}
+
 // ======================= TEACHER & ADMIN PANEL (RBAC) =======================
 
 function handleAdminLogin_(body) {
@@ -1420,20 +1544,30 @@ function handleAdminDeleteAttempt_(body) {
 }
 
 function handleAdminUpdateSettings_(body) {
-  requireSession_(body.adminToken, true);
+  const session = requireSession_(body.adminToken, false);
   const s = body.settings || {};
-  const allowedKeys = [
-    'bjbOpen', 'tjbOpen', 'bjbDurationMin', 'tjbDurationMin',
+
+  // Teachers can update BJB/TJB open status, durations, and BJB/TJB access codes.
+  // Only Super Admin can update global grading thresholds, visibility, or admin password.
+  const teacherAllowedKeys = ['bjbOpen', 'tjbOpen', 'bjbDurationMin', 'tjbDurationMin'];
+  const adminOnlyKeys = [
     'bjbAccessEnabled', 'tjbAccessEnabled', 'showScoreToStudent',
-    'showAnswersToStudent', 'grade5Min', 'grade4Min', 'grade3Min',
-    'platformTitle',
+    'showAnswersToStudent', 'grade5Min', 'grade4Min', 'grade3Min', 'platformTitle',
   ];
 
-  allowedKeys.forEach(function (k) {
+  teacherAllowedKeys.forEach(function (k) {
     if (s[k] !== undefined && s[k] !== null) {
       setSetting_(k, String(s[k]));
     }
   });
+
+  if (session.role === 'admin') {
+    adminOnlyKeys.forEach(function (k) {
+      if (s[k] !== undefined && s[k] !== null) {
+        setSetting_(k, String(s[k]));
+      }
+    });
+  }
 
   const props = PropertiesService.getScriptProperties();
   if (s.newTjbAccessCode && String(s.newTjbAccessCode).trim().length >= 3) {
@@ -1450,7 +1584,7 @@ function handleAdminUpdateSettings_(body) {
       setSetting_('bjbAccessEnabled', 'false');
     }
   }
-  if (s.newAdminCode && String(s.newAdminCode).trim().length >= 4) {
+  if (session.role === 'admin' && s.newAdminCode && String(s.newAdminCode).trim().length >= 4) {
     props.setProperty('ADMIN_CODE_HASH', hashSecret_(String(s.newAdminCode).trim()));
   }
 

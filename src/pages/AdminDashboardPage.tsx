@@ -710,6 +710,8 @@ export function AdminDashboardPage({
       { id: 'teachers', label: t('adminTabTeachers') },
       { id: 'settings', label: t('adminTabSettings') }
     );
+  } else {
+    tabsList.push({ id: 'settings', label: t('teacherCodesTab') });
   }
 
   return (
@@ -1559,8 +1561,8 @@ export function AdminDashboardPage({
             </div>
           )}
 
-          {/* TAB 7 (ADMIN ONLY): SETTINGS */}
-          {tab === 'settings' && isAdmin && (
+          {/* TAB 7: SETTINGS & ACCESS CODES (Teachers can change BJB/TJB codes & durations; Admin sees all) */}
+          {tab === 'settings' && (
             <div className="surface-card space-y-6 rounded-3xl p-6 sm:p-8">
               <div>
                 <h2 className="flex items-center gap-2 font-display text-lg font-extrabold">
@@ -1651,86 +1653,90 @@ export function AdminDashboardPage({
                       {t('disableBjbCodeLabel')}
                     </label>
                   </div>
-                  <div className="sm:col-span-2">
-                    <label className="mb-1 block text-xs font-bold text-[var(--text-muted)]">
-                      {t('newAdminCodeLabel')}
-                    </label>
-                    <input
-                      type="password"
-                      value={settingsForm.newAdminCode}
-                      onChange={(e) => setSettingsForm({ ...settingsForm, newAdminCode: e.target.value })}
-                      placeholder="••••••"
-                      className="min-h-[46px] w-full max-w-md rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-3.5 font-mono"
-                    />
-                  </div>
+                  {isAdmin && (
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block text-xs font-bold text-[var(--text-muted)]">
+                        {t('newAdminCodeLabel')}
+                      </label>
+                      <input
+                        type="password"
+                        value={settingsForm.newAdminCode}
+                        onChange={(e) => setSettingsForm({ ...settingsForm, newAdminCode: e.target.value })}
+                        placeholder="••••••"
+                        className="min-h-[46px] w-full max-w-md rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-3.5 font-mono"
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
 
-              <div className="border-t border-[var(--surface-border)] pt-6">
-                <h2 className="font-display text-lg font-extrabold">{t('settingsVisibilityTitle')}</h2>
-                <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                  <label className="flex cursor-pointer items-center justify-between rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] p-4 text-sm font-bold">
-                    <span>{t('showScoreLabel')}</span>
-                    <input
-                      type="checkbox"
-                      checked={settingsForm.showScoreToStudent}
-                      onChange={(e) => setSettingsForm({ ...settingsForm, showScoreToStudent: e.target.checked })}
-                      className="h-5 w-5 accent-indigo-600"
-                    />
-                  </label>
-                  <label className="flex cursor-pointer items-center justify-between rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] p-4 text-sm font-bold">
-                    <span>{t('showAnswersLabel')}</span>
-                    <input
-                      type="checkbox"
-                      checked={settingsForm.showAnswersToStudent}
-                      onChange={(e) => setSettingsForm({ ...settingsForm, showAnswersToStudent: e.target.checked })}
-                      className="h-5 w-5 accent-indigo-600"
-                    />
-                  </label>
-                </div>
+              {isAdmin && (
+                <div className="border-t border-[var(--surface-border)] pt-6">
+                  <h2 className="font-display text-lg font-extrabold">{t('settingsVisibilityTitle')}</h2>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                    <label className="flex cursor-pointer items-center justify-between rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] p-4 text-sm font-bold">
+                      <span>{t('showScoreLabel')}</span>
+                      <input
+                        type="checkbox"
+                        checked={settingsForm.showScoreToStudent}
+                        onChange={(e) => setSettingsForm({ ...settingsForm, showScoreToStudent: e.target.checked })}
+                        className="h-5 w-5 accent-indigo-600"
+                      />
+                    </label>
+                    <label className="flex cursor-pointer items-center justify-between rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] p-4 text-sm font-bold">
+                      <span>{t('showAnswersLabel')}</span>
+                      <input
+                        type="checkbox"
+                        checked={settingsForm.showAnswersToStudent}
+                        onChange={(e) => setSettingsForm({ ...settingsForm, showAnswersToStudent: e.target.checked })}
+                        className="h-5 w-5 accent-indigo-600"
+                      />
+                    </label>
+                  </div>
 
-                <div className="mt-4 grid grid-cols-3 gap-3">
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-[var(--text-muted)]">
-                      {t('grade5Label')}
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={100}
-                      value={settingsForm.grade5Min}
-                      onChange={(e) => setSettingsForm({ ...settingsForm, grade5Min: e.target.value })}
-                      className="min-h-[44px] w-full rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-3 font-mono font-bold"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-[var(--text-muted)]">
-                      {t('grade4Label')}
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={100}
-                      value={settingsForm.grade4Min}
-                      onChange={(e) => setSettingsForm({ ...settingsForm, grade4Min: e.target.value })}
-                      className="min-h-[44px] w-full rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-3 font-mono font-bold"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-[var(--text-muted)]">
-                      {t('grade3Label')}
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={100}
-                      value={settingsForm.grade3Min}
-                      onChange={(e) => setSettingsForm({ ...settingsForm, grade3Min: e.target.value })}
-                      className="min-h-[44px] w-full rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-3 font-mono font-bold"
-                    />
+                  <div className="mt-4 grid grid-cols-3 gap-3">
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-[var(--text-muted)]">
+                        {t('grade5Label')}
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={settingsForm.grade5Min}
+                        onChange={(e) => setSettingsForm({ ...settingsForm, grade5Min: e.target.value })}
+                        className="min-h-[44px] w-full rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-3 font-mono font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-[var(--text-muted)]">
+                        {t('grade4Label')}
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={settingsForm.grade4Min}
+                        onChange={(e) => setSettingsForm({ ...settingsForm, grade4Min: e.target.value })}
+                        className="min-h-[44px] w-full rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-3 font-mono font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-[var(--text-muted)]">
+                        {t('grade3Label')}
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={settingsForm.grade3Min}
+                        onChange={(e) => setSettingsForm({ ...settingsForm, grade3Min: e.target.value })}
+                        className="min-h-[44px] w-full rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-3 font-mono font-bold"
+                      />
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
 
               <div className="flex justify-end pt-2">
                 <button
