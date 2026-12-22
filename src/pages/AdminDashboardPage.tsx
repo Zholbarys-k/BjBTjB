@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import {
+  BookOpen,
   Download,
   Edit3,
   Eye,
   FileSpreadsheet,
+  GraduationCap,
   Loader2,
   LogOut,
   Plus,
@@ -17,6 +19,7 @@ import {
   ShieldAlert,
   Trash2,
   Unlock,
+  Users,
 } from 'lucide-react';
 import { CodeBlock } from '../components/CodeBlock';
 import { ModalDialog } from '../components/ModalDialog';
@@ -24,12 +27,18 @@ import { StatusBadge } from '../components/StatusBadge';
 import { useLanguage } from '../hooks/useLanguage';
 import {
   adminDeleteAttempt,
+  adminDeleteClass,
   adminDeleteQuestion,
+  adminDeleteSubject,
+  adminDeleteTeacher,
   adminGetDashboard,
   adminGradeAttempt,
   adminLogout,
   adminResetQuestions,
+  adminSaveClass,
   adminSaveQuestion,
+  adminSaveSubject,
+  adminSaveTeacher,
   adminUnlockAttempt,
   adminUpdateSettings,
 } from '../services/api';
@@ -45,11 +54,15 @@ import type {
   AdminQuestion,
   AdminStats,
   AntiCheatLog,
+  ClassItem,
   PublicConfig,
   QuestionType,
+  StaffSessionInfo,
+  SubjectItem,
+  TeacherAccount,
 } from '../types';
 
-type Tab = 'results' | 'logs' | 'blocked' | 'questions' | 'settings';
+type Tab = 'results' | 'logs' | 'blocked' | 'questions' | 'classes_subjects' | 'teachers' | 'settings';
 
 interface AdminDashboardPageProps {
   adminToken: string;
@@ -74,14 +87,19 @@ export function AdminDashboardPage({
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
 
+  const [sessionInfo, setSessionInfo] = useState<StaffSessionInfo | null>(null);
   const [attempts, setAttempts] = useState<AdminAttempt[]>([]);
   const [logs, setLogs] = useState<AntiCheatLog[]>([]);
   const [questions, setQuestions] = useState<AdminQuestion[]>([]);
+  const [subjects, setSubjects] = useState<SubjectItem[]>([]);
+  const [classesList, setClassesList] = useState<ClassItem[]>([]);
+  const [teachers, setTeachers] = useState<TeacherAccount[]>([]);
   const [settings, setSettings] = useState<PublicConfig | null>(null);
   const [stats, setStats] = useState<AdminStats | null>(null);
 
   // Filters
   const [search, setSearch] = useState('');
+  const [filterSubject, setFilterSubject] = useState<string>('ALL');
   const [filterType, setFilterType] = useState<string>('ALL');
   const [filterVariant, setFilterVariant] = useState<string>('ALL');
   const [filterClass, setFilterClass] = useState<string>('ALL');
@@ -118,8 +136,24 @@ export function AdminDashboardPage({
   const [qOptionsRuText, setQOptionsRuText] = useState('');
   const [qCorrectText, setQCorrectText] = useState('');
   const [savingQuestion, setSavingQuestion] = useState(false);
+  const [qFilterSubject, setQFilterSubject] = useState<string>('informatics');
+  const [qFilterGrade, setQFilterGrade] = useState<string>('10');
   const [qFilterType, setQFilterType] = useState<string>('TJB');
   const [qFilterVariant, setQFilterVariant] = useState<string>('I');
+
+  // Admin: Class & Subject forms
+  const [newClassName, setNewClassName] = useState('');
+  const [newClassGrade, setNewClassGrade] = useState('10');
+  const [newSubjectKk, setNewSubjectKk] = useState('');
+  const [newSubjectRu, setNewSubjectRu] = useState('');
+  const [savingEntity, setSavingEntity] = useState(false);
+
+  // Admin: Teacher modal state
+  const [editingTeacher, setEditingTeacher] = useState<
+    (Partial<TeacherAccount> & { password?: string }) | null
+  >(null);
+
+  const isAdmin = sessionInfo?.role === 'admin';
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -138,9 +172,13 @@ export function AdminDashboardPage({
           setError(t('connectionFail'));
           return;
         }
+        if (res.sessionInfo) setSessionInfo(res.sessionInfo);
         setAttempts(res.attempts || []);
         setLogs(res.logs || []);
         setQuestions(res.questions || []);
+        if (res.subjects) setSubjects(res.subjects);
+        if (res.classes) setClassesList(res.classes);
+        if (res.teachers) setTeachers(res.teachers);
         setStats(res.stats || null);
         if (res.settings) {
           setSettings(res.settings);
@@ -187,14 +225,41 @@ export function AdminDashboardPage({
 
   const classOptions = useMemo(() => {
     const set = new Set<string>();
+    classesList.forEach((c) => {
+      if (c.active) set.add(c.name);
+    });
     attempts.forEach((a) => {
       if (a.className) set.add(a.className);
     });
-    return Array.from(set).sort();
-  }, [attempts]);
+    return Array.from(set).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  }, [attempts, classesList]);
+
+  // Per-class breakdown cards for quick individual class inspection
+  const classSummaries = useMemo(() => {
+    const map = new Map<string, { count: number; sumPct: number; pending: number; violations: number }>();
+    attempts.forEach((a) => {
+      if (filterSubject !== 'ALL' && (a.subjectId || 'informatics') !== filterSubject) return;
+      const cur = map.get(a.className) || { count: 0, sumPct: 0, pending: 0, violations: 0 };
+      cur.count += 1;
+      cur.sumPct += a.percentage;
+      if (a.status === 'pending_review') cur.pending += 1;
+      if (a.status === 'violation') cur.violations += 1;
+      map.set(a.className, cur);
+    });
+    return Array.from(map.entries())
+      .map(([name, d]) => ({
+        name,
+        count: d.count,
+        avgPct: d.count > 0 ? Math.round((d.sumPct / d.count) * 10) / 10 : 0,
+        pending: d.pending,
+        violations: d.violations,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  }, [attempts, filterSubject]);
 
   const filteredAttempts = useMemo(() => {
     const list = attempts.filter((a) => {
+      if (filterSubject !== 'ALL' && (a.subjectId || 'informatics') !== filterSubject) return false;
       if (filterType !== 'ALL' && a.assessmentType !== filterType) return false;
       if (filterVariant !== 'ALL' && a.variant !== filterVariant) return false;
       if (filterClass !== 'ALL' && a.className !== filterClass) return false;
@@ -204,6 +269,7 @@ export function AdminDashboardPage({
         if (
           !a.fullName.toLowerCase().includes(q) &&
           !a.className.toLowerCase().includes(q) &&
+          !(a.subject || '').toLowerCase().includes(q) &&
           !a.attemptId.toLowerCase().includes(q)
         ) {
           return false;
@@ -219,15 +285,19 @@ export function AdminDashboardPage({
         case 'time_asc':
           return a.durationSec - b.durationSec;
         case 'class':
-          return a.className.localeCompare(b.className) || b.totalScore - a.totalScore;
+          return a.className.localeCompare(b.className, undefined, { numeric: true }) || b.totalScore - a.totalScore;
+        case 'subject':
+          return (a.subject || '').localeCompare(b.subject || '') || b.totalScore - a.totalScore;
         case 'variant':
           return a.variant.localeCompare(b.variant) || b.totalScore - a.totalScore;
+        case 'name_asc':
+          return a.fullName.localeCompare(b.fullName);
         case 'score_desc':
         default:
           return b.totalScore - a.totalScore || a.durationSec - b.durationSec;
       }
     });
-  }, [attempts, filterClass, filterStatus, filterType, filterVariant, search, sortBy]);
+  }, [attempts, filterClass, filterStatus, filterSubject, filterType, filterVariant, search, sortBy]);
 
   const blockedAttempts = useMemo(
     () => attempts.filter((a) => a.status === 'violation' || a.violationCount > 0),
@@ -246,13 +316,17 @@ export function AdminDashboardPage({
 
   const selectedAttemptQuestions = useMemo(() => {
     if (!selectedAttempt) return [];
-    return questions
-      .filter(
-        (q) =>
-          q.assessmentType === selectedAttempt.assessmentType &&
-          q.variant === selectedAttempt.variant
-      )
-      .sort((a, b) => a.order - b.order);
+    const targetSub = selectedAttempt.subjectId || 'informatics';
+    const targetGrade = selectedAttempt.gradeLevel || '10';
+    const list = questions.filter(
+      (q) =>
+        q.assessmentType === selectedAttempt.assessmentType &&
+        q.variant === selectedAttempt.variant &&
+        (q.subjectId || 'informatics') === targetSub
+    );
+    const exact = list.filter((q) => (q.grade || '10') === targetGrade);
+    const chosen = exact.length > 0 ? exact : list.filter((q) => q.grade === 'ALL');
+    return chosen.sort((a, b) => a.order - b.order);
   }, [questions, selectedAttempt]);
 
   const handleSaveGrade = async () => {
@@ -319,12 +393,12 @@ export function AdminDashboardPage({
       const payload: Record<string, unknown> = {
         bjbOpen: settingsForm.bjbOpen ? 'true' : 'false',
         tjbOpen: settingsForm.tjbOpen ? 'true' : 'false',
-        bjbDurationMin: Math.max(5, Number(settingsForm.bjbDurationMin) || 25),
+        bjbDurationMin: Math.max(5, Number(settingsForm.bjbDurationMin) || 40),
         tjbDurationMin: Math.max(5, Number(settingsForm.tjbDurationMin) || 40),
         showScoreToStudent: settingsForm.showScoreToStudent ? 'true' : 'false',
         showAnswersToStudent: settingsForm.showAnswersToStudent ? 'true' : 'false',
-        grade5Min: Math.min(100, Math.max(1, Number(settingsForm.grade5Min) || 85)),
-        grade4Min: Math.min(100, Math.max(1, Number(settingsForm.grade4Min) || 65)),
+        grade5Min: Math.min(100, Math.max(1, Number(settingsForm.grade5Min) || 87)),
+        grade4Min: Math.min(100, Math.max(1, Number(settingsForm.grade4Min) || 67)),
         grade3Min: Math.min(100, Math.max(1, Number(settingsForm.grade3Min) || 40)),
       };
       if (settingsForm.newTjbAccessCode.trim()) payload.newTjbAccessCode = settingsForm.newTjbAccessCode.trim();
@@ -355,7 +429,11 @@ export function AdminDashboardPage({
   };
 
   const openEditQuestion = (q: AdminQuestion) => {
-    setEditingQuestion({ ...q });
+    setEditingQuestion({
+      ...q,
+      subjectId: q.subjectId || 'informatics',
+      grade: q.grade || '10',
+    });
     setQOptionsKkText((q.optionsKk || []).join('\n'));
     setQOptionsRuText((q.optionsRu || []).join('\n'));
     setQCorrectText(
@@ -369,10 +447,16 @@ export function AdminDashboardPage({
     const type = (qFilterType === 'BJB' ? 'BJB' : 'TJB') as 'BJB' | 'TJB';
     const variant = (qFilterVariant === 'II' ? 'II' : 'I') as 'I' | 'II';
     const existingCount = questions.filter(
-      (q) => q.assessmentType === type && q.variant === variant
+      (q) =>
+        (q.subjectId || 'informatics') === qFilterSubject &&
+        (q.grade || '10') === qFilterGrade &&
+        q.assessmentType === type &&
+        q.variant === variant
     ).length;
     openEditQuestion({
-      id: `${type}-${variant}-Q${Date.now().toString().slice(-4)}`,
+      id: `${qFilterSubject.slice(0, 4).toUpperCase()}-${qFilterGrade}-${type}-${variant}-Q${Date.now().toString().slice(-4)}`,
+      subjectId: qFilterSubject,
+      grade: qFilterGrade,
       assessmentType: type,
       variant,
       order: existingCount + 1,
@@ -385,7 +469,7 @@ export function AdminDashboardPage({
       optionsKk: ['1-нұсқа', '2-нұсқа', '3-нұсқа', '4-нұсқа'],
       optionsRu: ['Вариант 1', 'Вариант 2', 'Вариант 3', 'Вариант 4'],
       correctAnswer: 0,
-      points: 2,
+      points: 1,
       manualReview: false,
       explanationKk: '',
       explanationRu: '',
@@ -463,6 +547,114 @@ export function AdminDashboardPage({
     }
   };
 
+  // Admin: Class CRUD
+  const handleAddClass = async () => {
+    if (!newClassName.trim()) return;
+    setSavingEntity(true);
+    try {
+      const res = await adminSaveClass(adminToken, {
+        name: newClassName.trim(),
+        grade: newClassGrade.trim() || '10',
+        active: true,
+      });
+      if (res.ok && res.classes) {
+        setClassesList(res.classes);
+        setNewClassName('');
+        showToast(t('settingsSaved'));
+        onConfigUpdated();
+      }
+    } catch {
+      setError(t('connectionFail'));
+    } finally {
+      setSavingEntity(false);
+    }
+  };
+
+  const handleToggleClass = async (c: ClassItem) => {
+    const res = await adminSaveClass(adminToken, { ...c, active: !c.active });
+    if (res.ok && res.classes) {
+      setClassesList(res.classes);
+      onConfigUpdated();
+    }
+  };
+
+  const handleDeleteClass = async (id: string) => {
+    if (!window.confirm(t('deleteConfirm'))) return;
+    const res = await adminDeleteClass(adminToken, id);
+    if (res.ok && res.classes) {
+      setClassesList(res.classes);
+      onConfigUpdated();
+    }
+  };
+
+  // Admin: Subject CRUD
+  const handleAddSubject = async () => {
+    if (!newSubjectKk.trim()) return;
+    setSavingEntity(true);
+    try {
+      const res = await adminSaveSubject(adminToken, {
+        nameKk: newSubjectKk.trim(),
+        nameRu: (newSubjectRu || newSubjectKk).trim(),
+        active: true,
+      });
+      if (res.ok && res.subjects) {
+        setSubjects(res.subjects);
+        setNewSubjectKk('');
+        setNewSubjectRu('');
+        showToast(t('settingsSaved'));
+        onConfigUpdated();
+      }
+    } catch {
+      setError(t('connectionFail'));
+    } finally {
+      setSavingEntity(false);
+    }
+  };
+
+  const handleToggleSubject = async (sub: SubjectItem) => {
+    const res = await adminSaveSubject(adminToken, { ...sub, active: !sub.active });
+    if (res.ok && res.subjects) {
+      setSubjects(res.subjects);
+      onConfigUpdated();
+    }
+  };
+
+  const handleDeleteSubject = async (id: string) => {
+    if (!window.confirm(t('deleteConfirm'))) return;
+    const res = await adminDeleteSubject(adminToken, id);
+    if (res.ok && res.subjects) {
+      setSubjects(res.subjects);
+      onConfigUpdated();
+    }
+  };
+
+  // Admin: Teacher CRUD
+  const handleSaveTeacher = async () => {
+    if (!editingTeacher) return;
+    setSavingEntity(true);
+    setError('');
+    try {
+      const res = await adminSaveTeacher(adminToken, editingTeacher);
+      if (res.ok && res.teachers) {
+        setTeachers(res.teachers);
+        setEditingTeacher(null);
+        showToast(t('settingsSaved'));
+      } else {
+        setError(res.message || t('connectionFail'));
+      }
+    } catch {
+      setError(t('connectionFail'));
+    } finally {
+      setSavingEntity(false);
+    }
+  };
+
+  const handleDeleteTeacher = async (teacherId: string) => {
+    if (!window.confirm(t('deleteConfirm'))) return;
+    const res = await adminDeleteTeacher(adminToken, teacherId);
+    if (res.ok && res.teachers) setTeachers(res.teachers);
+  };
+
   const handleLogoutClick = async () => {
     try {
       await adminLogout(adminToken);
@@ -476,19 +668,50 @@ export function AdminDashboardPage({
   const visibleQuestions = useMemo(
     () =>
       questions
-        .filter((q) => q.assessmentType === qFilterType && q.variant === qFilterVariant)
+        .filter(
+          (q) =>
+            (q.subjectId || 'informatics') === qFilterSubject &&
+            (q.grade || '10') === qFilterGrade &&
+            q.assessmentType === qFilterType &&
+            q.variant === qFilterVariant
+        )
         .sort((a, b) => a.order - b.order),
-    [questions, qFilterType, qFilterVariant]
+    [questions, qFilterSubject, qFilterGrade, qFilterType, qFilterVariant]
   );
+
+  const tabsList: Array<{ id: Tab; label: string }> = [
+    { id: 'results', label: t('adminTabResults') },
+    { id: 'logs', label: t('adminTabLogs') },
+    { id: 'blocked', label: `${t('adminTabBlocked')} (${blockedAttempts.length})` },
+    { id: 'questions', label: t('adminTabQuestions') },
+  ];
+  if (isAdmin) {
+    tabsList.push(
+      { id: 'classes_subjects', label: t('adminTabClasses') },
+      { id: 'teachers', label: t('adminTabTeachers') },
+      { id: 'settings', label: t('adminTabSettings') }
+    );
+  }
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
       {/* Top Toolbar */}
       <div className="no-print mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-extrabold sm:text-3xl">
-            {t('teacherLoginBtn')} — БЖБ / ТЖБ
-          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="font-display text-2xl font-extrabold sm:text-3xl">
+              {sessionInfo?.fullName || t('teacherLoginBtn')}
+            </h1>
+            <span
+              className={`rounded-full px-3 py-1 text-xs font-extrabold ${
+                isAdmin
+                  ? 'bg-purple-500/15 text-purple-700 dark:text-purple-300'
+                  : 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
+              }`}
+            >
+              {isAdmin ? t('roleAdminBadge') : t('roleTeacherBadge')}
+            </span>
+          </div>
           <p className="mt-0.5 text-xs text-[var(--text-muted)]">
             Google Sheets Live Sync · {settings?.platformTitle || 'БЖБ / ТЖБ ONLINE'}
           </p>
@@ -565,15 +788,7 @@ export function AdminDashboardPage({
 
       {/* Tabs */}
       <div className="no-print mb-5 flex flex-wrap gap-2 border-b border-[var(--surface-border)] pb-3">
-        {(
-          [
-            { id: 'results', label: t('adminTabResults') },
-            { id: 'logs', label: t('adminTabLogs') },
-            { id: 'blocked', label: `${t('adminTabBlocked')} (${blockedAttempts.length})` },
-            { id: 'questions', label: t('adminTabQuestions') },
-            { id: 'settings', label: t('adminTabSettings') },
-          ] as Array<{ id: Tab; label: string }>
-        ).map((item) => (
+        {tabsList.map((item) => (
           <button
             key={item.id}
             type="button"
@@ -598,6 +813,50 @@ export function AdminDashboardPage({
           {/* TAB 1: RESULTS & RANKING */}
           {tab === 'results' && (
             <div className="space-y-4">
+              {/* Individual Class Quick-Filter Cards */}
+              {classSummaries.length > 0 && (
+                <div className="no-print">
+                  <div className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    {t('classCardsTitle')}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setFilterClass('ALL')}
+                      className={`rounded-xl border px-3.5 py-2 text-xs font-extrabold transition cursor-pointer ${
+                        filterClass === 'ALL'
+                          ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
+                          : 'border-[var(--surface-border)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:border-indigo-400'
+                      }`}
+                    >
+                      {t('allClassesCard')} ({attempts.length})
+                    </button>
+                    {classSummaries.map((cs) => (
+                      <button
+                        key={cs.name}
+                        type="button"
+                        onClick={() => setFilterClass(cs.name)}
+                        className={`flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
+                          filterClass === cs.name
+                            ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
+                            : 'border-[var(--surface-border)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:border-indigo-400'
+                        }`}
+                      >
+                        <span className="font-extrabold">{cs.name}</span>
+                        <span className="opacity-75">
+                          {cs.count} {t('studentsCountShort')} · {cs.avgPct}%
+                        </span>
+                        {cs.pending > 0 && (
+                          <span className="rounded-md bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-violet-200">
+                            ⏳ {cs.pending}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="no-print surface-card flex flex-wrap items-center gap-2.5 rounded-2xl p-3.5">
                 <div className="relative min-w-[200px] flex-1">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
@@ -609,6 +868,20 @@ export function AdminDashboardPage({
                     className="min-h-[40px] w-full rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] pl-9 pr-3 text-sm outline-none focus:border-indigo-500"
                   />
                 </div>
+
+                <select
+                  aria-label={t('filterSubject')}
+                  value={filterSubject}
+                  onChange={(e) => setFilterSubject(e.target.value)}
+                  className="min-h-[40px] rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-3 text-xs font-semibold"
+                >
+                  <option value="ALL">{t('filterSubject')}: {t('filterAll')}</option>
+                  {subjects.map((sub) => (
+                    <option key={sub.id} value={sub.id}>
+                      {lang === 'kk' ? sub.nameKk : sub.nameRu}
+                    </option>
+                  ))}
+                </select>
 
                 <select
                   aria-label={t('filterAssessment')}
@@ -668,7 +941,9 @@ export function AdminDashboardPage({
                   <option value="score_asc">{t('sortScoreAsc')}</option>
                   <option value="time_asc">{t('sortTimeAsc')}</option>
                   <option value="class">{t('sortClass')}</option>
+                  <option value="subject">{t('sortSubject')}</option>
                   <option value="variant">{t('sortVariant')}</option>
+                  <option value="name_asc">{t('sortNameAsc')}</option>
                 </select>
 
                 <div className="flex items-center gap-1.5">
@@ -721,6 +996,7 @@ export function AdminDashboardPage({
                         <th>{t('colNo')}</th>
                         <th>{t('colName')}</th>
                         <th>{t('colClass')}</th>
+                        <th>{t('colSubject')}</th>
                         <th>{t('colType')}</th>
                         <th>{t('colVariant')}</th>
                         <th>{t('colScore')}</th>
@@ -743,6 +1019,9 @@ export function AdminDashboardPage({
                             </div>
                           </th>
                           <td data-label={t('colClass')}>{a.className}</td>
+                          <td data-label={t('colSubject')} className="text-xs font-semibold">
+                            {a.subject || 'Информатика'}
+                          </td>
                           <td data-label={t('colType')}>
                             <span className="rounded-lg bg-indigo-500/10 px-2 py-0.5 text-xs font-bold text-indigo-700 dark:text-indigo-300">
                               {a.assessmentType}
@@ -854,7 +1133,7 @@ export function AdminDashboardPage({
                       <div>
                         <h3 className="font-bold text-[var(--text-primary)]">{a.fullName}</h3>
                         <p className="text-xs text-[var(--text-muted)]">
-                          {a.className} · {a.assessmentType} · {t('variantLabel')} {a.variant}
+                          {a.className} · {a.subject || 'Информатика'} · {a.assessmentType} · {t('variantLabel')} {a.variant}
                         </p>
                       </div>
                       <StatusBadge status={a.status} />
@@ -895,6 +1174,30 @@ export function AdminDashboardPage({
               <div className="surface-card flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4">
                 <div className="flex flex-wrap items-center gap-2">
                   <select
+                    aria-label={t('filterSubject')}
+                    value={qFilterSubject}
+                    onChange={(e) => setQFilterSubject(e.target.value)}
+                    className="min-h-[40px] rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-3 text-xs font-bold"
+                  >
+                    {subjects.map((sub) => (
+                      <option key={sub.id} value={sub.id}>
+                        {lang === 'kk' ? sub.nameKk : sub.nameRu}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label={t('gradeFilterLabel')}
+                    value={qFilterGrade}
+                    onChange={(e) => setQFilterGrade(e.target.value)}
+                    className="min-h-[40px] rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-3 text-xs font-bold"
+                  >
+                    {['7', '8', '9', '10', '11', 'ALL'].map((g) => (
+                      <option key={g} value={g}>
+                        {g === 'ALL' ? t('filterAll') : `${g} ${t('colClass').toLowerCase()}`}
+                      </option>
+                    ))}
+                  </select>
+                  <select
                     value={qFilterType}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -927,62 +1230,301 @@ export function AdminDashboardPage({
                     <Plus className="h-4 w-4" />
                     {t('addQuestionBtn')}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleResetQuestions()}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[var(--surface-border)] px-3.5 text-xs font-bold text-[var(--text-secondary)] hover:text-rose-600 cursor-pointer"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    {t('resetQuestionsBtn')}
-                  </button>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => void handleResetQuestions()}
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[var(--surface-border)] px-3.5 text-xs font-bold text-[var(--text-secondary)] hover:text-rose-600 cursor-pointer"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      {t('resetQuestionsBtn')}
+                    </button>
+                  )}
                 </div>
               </div>
 
-              <div className="space-y-3">
-                {visibleQuestions.map((q) => (
-                  <div key={q.id} className="surface-card rounded-2xl p-5">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div>
-                        <span className="rounded-lg bg-indigo-500/10 px-2 py-0.5 font-mono text-xs font-bold text-indigo-700">
-                          #{q.order} · {q.id}
-                        </span>
-                        <span className="ml-2 rounded-lg bg-amber-500/15 px-2 py-0.5 text-xs font-bold text-amber-800">
-                          {q.points} {t('pointsMeta')}
-                        </span>
-                        <span className="ml-2 text-xs font-semibold text-[var(--text-muted)]">
-                          {q.type}
-                        </span>
+              {visibleQuestions.length === 0 ? (
+                <div className="surface-card rounded-2xl p-8 text-center text-sm text-[var(--text-muted)]">
+                  {t('noTasksForSubjectGrade')}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {visibleQuestions.map((q) => (
+                    <div key={q.id} className="surface-card rounded-2xl p-5">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <span className="rounded-lg bg-indigo-500/10 px-2 py-0.5 font-mono text-xs font-bold text-indigo-700">
+                            #{q.order} · {q.id}
+                          </span>
+                          <span className="ml-2 rounded-lg bg-amber-500/15 px-2 py-0.5 text-xs font-bold text-amber-800">
+                            {q.points} {t('pointsMeta')}
+                          </span>
+                          <span className="ml-2 text-xs font-semibold text-[var(--text-muted)]">
+                            {q.type}
+                          </span>
+                        </div>
+                        <div className="flex gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditQuestion(q)}
+                            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[var(--surface-border)] px-2.5 text-xs font-bold hover:border-indigo-400 cursor-pointer"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                            {t('editQuestion')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteQuestion(q.id)}
+                            className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-rose-500/30 text-rose-600 hover:bg-rose-500/10 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </div>
-                      <div className="flex gap-1.5">
+                      <p className="mt-3 text-sm font-semibold">
+                        {lang === 'kk' ? q.promptKk : q.promptRu}
+                      </p>
+                      {q.codeSnippet && <CodeBlock code={q.codeSnippet} />}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 5 (ADMIN ONLY): CLASSES & SUBJECTS */}
+          {tab === 'classes_subjects' && isAdmin && (
+            <div className="grid gap-6 lg:grid-cols-2">
+              {/* Classes Manager */}
+              <div className="surface-card rounded-3xl p-6">
+                <h2 className="flex items-center gap-2 font-display text-lg font-extrabold">
+                  <GraduationCap className="h-5 w-5 text-indigo-500" />
+                  {t('manageClassesTitle')}
+                </h2>
+
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    value={newClassName}
+                    onChange={(e) => setNewClassName(e.target.value)}
+                    placeholder={t('classNameInput')}
+                    className="min-h-[42px] flex-1 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-3 text-sm"
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    max={12}
+                    value={newClassGrade}
+                    onChange={(e) => setNewClassGrade(e.target.value)}
+                    placeholder="10"
+                    title={t('gradeLevelInput')}
+                    className="min-h-[42px] w-20 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-3 font-mono text-sm font-bold"
+                  />
+                  <button
+                    type="button"
+                    disabled={savingEntity || !newClassName.trim()}
+                    onClick={() => void handleAddClass()}
+                    className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-indigo-600 px-4 text-xs font-extrabold text-white disabled:opacity-50 cursor-pointer"
+                  >
+                    <Plus className="h-4 w-4" />
+                    {t('addClassBtn')}
+                  </button>
+                </div>
+
+                <div className="mt-4 space-y-2">
+                  {classesList.map((c) => (
+                    <div
+                      key={c.id}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-3.5 py-2.5"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <span className="rounded-lg bg-indigo-500/15 px-2 py-0.5 font-mono text-xs font-bold text-indigo-700">
+                          {c.grade}
+                        </span>
+                        <span className="text-sm font-bold">{c.name}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={c.active}
+                          onChange={() => void handleToggleClass(c)}
+                          className="h-4 w-4 accent-emerald-600 cursor-pointer"
+                          title="Active"
+                        />
                         <button
                           type="button"
-                          onClick={() => openEditQuestion(q)}
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[var(--surface-border)] px-2.5 text-xs font-bold hover:border-indigo-400 cursor-pointer"
+                          onClick={() => void handleDeleteClass(c.id)}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-rose-600 hover:bg-rose-500/10 cursor-pointer"
                         >
-                          <Edit3 className="h-3.5 w-3.5" />
-                          {t('editQuestion')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteQuestion(q.id)}
-                          className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-rose-500/30 text-rose-600 hover:bg-rose-500/10 cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
                     </div>
-                    <p className="mt-3 text-sm font-semibold">
-                      {lang === 'kk' ? q.promptKk : q.promptRu}
-                    </p>
-                    {q.codeSnippet && <CodeBlock code={q.codeSnippet} />}
+                  ))}
+                </div>
+              </div>
+
+              {/* Subjects Manager */}
+              <div className="surface-card rounded-3xl p-6">
+                <h2 className="flex items-center gap-2 font-display text-lg font-extrabold">
+                  <BookOpen className="h-5 w-5 text-purple-500" />
+                  {t('manageSubjectsTitle')}
+                </h2>
+
+                <div className="mt-4 space-y-2">
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <input
+                      type="text"
+                      value={newSubjectKk}
+                      onChange={(e) => setNewSubjectKk(e.target.value)}
+                      placeholder={t('subjectNameKkInput')}
+                      className="min-h-[42px] rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-3 text-sm"
+                    />
+                    <input
+                      type="text"
+                      value={newSubjectRu}
+                      onChange={(e) => setNewSubjectRu(e.target.value)}
+                      placeholder={t('subjectNameRuInput')}
+                      className="min-h-[42px] rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-3 text-sm"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={savingEntity || !newSubjectKk.trim()}
+                    onClick={() => void handleAddSubject()}
+                    className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-purple-600 px-4 text-xs font-extrabold text-white disabled:opacity-50 cursor-pointer"
+                  >
+                    <Plus className="h-4 w-4" />
+                    {t('addSubjectBtn')}
+                  </button>
+                </div>
+
+                <div className="mt-4 space-y-2">
+                  {subjects.map((sub) => (
+                    <div
+                      key={sub.id}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-3.5 py-2.5"
+                    >
+                      <div>
+                        <div className="text-sm font-bold">{sub.nameKk} / {sub.nameRu}</div>
+                        <div className="font-mono text-[11px] text-[var(--text-muted)]">{sub.id}</div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={sub.active}
+                          onChange={() => void handleToggleSubject(sub)}
+                          className="h-4 w-4 accent-emerald-600 cursor-pointer"
+                          title="Active"
+                        />
+                        {sub.id !== 'informatics' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteSubject(sub.id)}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-rose-600 hover:bg-rose-500/10 cursor-pointer"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 6 (ADMIN ONLY): TEACHERS LOGIN/PASSWORD MANAGER */}
+          {tab === 'teachers' && isAdmin && (
+            <div className="space-y-4">
+              <div className="surface-card flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4">
+                <h2 className="flex items-center gap-2 font-display text-lg font-extrabold">
+                  <Users className="h-5 w-5 text-indigo-500" />
+                  {t('manageTeachersTitle')}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditingTeacher({
+                      fullName: '',
+                      username: '',
+                      password: '',
+                      assignedSubjects: [],
+                      assignedClasses: [],
+                      active: true,
+                    })
+                  }
+                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-indigo-600 px-4 text-xs font-extrabold text-white cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" />
+                  {t('addTeacherBtn')}
+                </button>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                {teachers.map((tch) => (
+                  <div key={tch.teacherId} className="surface-card rounded-2xl p-5 shadow-sm">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h3 className="font-bold text-[var(--text-primary)]">{tch.fullName}</h3>
+                        <p className="font-mono text-xs text-indigo-600">@{tch.username}</p>
+                      </div>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                          tch.active
+                            ? 'bg-emerald-500/15 text-emerald-700'
+                            : 'bg-rose-500/15 text-rose-700'
+                        }`}
+                      >
+                        {tch.active ? 'Active' : 'Disabled'}
+                      </span>
+                    </div>
+                    <div className="mt-3 space-y-1 text-xs text-[var(--text-secondary)]">
+                      <div>
+                        <strong>{t('filterSubject')}:</strong>{' '}
+                        {tch.assignedSubjects.includes('*')
+                          ? t('filterAll')
+                          : tch.assignedSubjects.join(', ')}
+                      </div>
+                      <div>
+                        <strong>{t('colClass')}:</strong>{' '}
+                        {tch.assignedClasses.includes('*')
+                          ? t('filterAll')
+                          : tch.assignedClasses.join(', ')}
+                      </div>
+                    </div>
+                    <div className="mt-4 flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingTeacher({
+                            ...tch,
+                            password: '',
+                            assignedSubjects: tch.assignedSubjects.includes('*') ? [] : tch.assignedSubjects,
+                            assignedClasses: tch.assignedClasses.includes('*') ? [] : tch.assignedClasses,
+                          })
+                        }
+                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[var(--surface-border)] px-3 text-xs font-bold hover:border-indigo-400 cursor-pointer"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                        {t('editQuestion')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteTeacher(tch.teacherId)}
+                        className="inline-flex h-[36px] w-[36px] items-center justify-center rounded-xl border border-rose-500/30 text-rose-600 hover:bg-rose-500/10 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
             </div>
           )}
 
-          {/* TAB 5: SETTINGS */}
-          {tab === 'settings' && (
+          {/* TAB 7 (ADMIN ONLY): SETTINGS */}
+          {tab === 'settings' && isAdmin && (
             <div className="surface-card space-y-6 rounded-3xl p-6 sm:p-8">
               <div>
                 <h2 className="flex items-center gap-2 font-display text-lg font-extrabold">
@@ -1185,7 +1727,7 @@ export function AdminDashboardPage({
                   {selectedAttempt.fullName} ({selectedAttempt.className})
                 </div>
                 <div className="text-xs text-[var(--text-muted)]">
-                  {selectedAttempt.assessmentType} · {t('variantLabel')} {selectedAttempt.variant} · {formatDuration(selectedAttempt.durationSec)} · ID: {selectedAttempt.attemptId}
+                  {selectedAttempt.subject || 'Информатика'} · {selectedAttempt.assessmentType} · {t('variantLabel')} {selectedAttempt.variant} · {formatDuration(selectedAttempt.durationSec)} · ID: {selectedAttempt.attemptId}
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -1321,15 +1863,32 @@ export function AdminDashboardPage({
       >
         {editingQuestion && (
           <div className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-4">
+            <div className="grid gap-3 sm:grid-cols-3">
               <div>
-                <label className="mb-1 block text-xs font-bold text-[var(--text-muted)]">Order</label>
-                <input
-                  type="number"
-                  value={editingQuestion.order}
-                  onChange={(e) => setEditingQuestion({ ...editingQuestion, order: Number(e.target.value) })}
-                  className="min-h-[42px] w-full rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-3 font-mono"
-                />
+                <label className="mb-1 block text-xs font-bold text-[var(--text-muted)]">{t('filterSubject')}</label>
+                <select
+                  value={editingQuestion.subjectId || 'informatics'}
+                  onChange={(e) => setEditingQuestion({ ...editingQuestion, subjectId: e.target.value })}
+                  className="min-h-[42px] w-full rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-3 text-xs font-bold"
+                >
+                  {subjects.map((sub) => (
+                    <option key={sub.id} value={sub.id}>
+                      {lang === 'kk' ? sub.nameKk : sub.nameRu}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-[var(--text-muted)]">{t('gradeFilterLabel')}</label>
+                <select
+                  value={editingQuestion.grade || '10'}
+                  onChange={(e) => setEditingQuestion({ ...editingQuestion, grade: e.target.value })}
+                  className="min-h-[42px] w-full rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-3 text-xs font-bold"
+                >
+                  {['7', '8', '9', '10', '11', 'ALL'].map((g) => (
+                    <option key={g} value={g}>{g}</option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold text-[var(--text-muted)]">Type</label>
@@ -1345,6 +1904,18 @@ export function AdminDashboardPage({
                   <option value="open_explanation">open_explanation</option>
                   <option value="code_write">code_write</option>
                 </select>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-[var(--text-muted)]">Order</label>
+                <input
+                  type="number"
+                  value={editingQuestion.order}
+                  onChange={(e) => setEditingQuestion({ ...editingQuestion, order: Number(e.target.value) })}
+                  className="min-h-[42px] w-full rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-3 font-mono"
+                />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold text-[var(--text-muted)]">Points</label>
@@ -1391,7 +1962,7 @@ export function AdminDashboardPage({
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-bold text-[var(--text-muted)]">Python Code Snippet (optional)</label>
+              <label className="mb-1 block text-xs font-bold text-[var(--text-muted)]">Code Snippet (optional)</label>
               <textarea
                 rows={4}
                 value={editingQuestion.codeSnippet}
@@ -1453,6 +2024,145 @@ export function AdminDashboardPage({
               >
                 {savingQuestion && <Loader2 className="h-4 w-4 animate-spin" />}
                 {t('saveQuestion')}
+              </button>
+            </div>
+          </div>
+        )}
+      </ModalDialog>
+
+      {/* Teacher Account Editor Modal (Admin Only) */}
+      <ModalDialog
+        open={Boolean(editingTeacher)}
+        onClose={() => setEditingTeacher(null)}
+        title={t('manageTeachersTitle')}
+      >
+        {editingTeacher && (
+          <div className="space-y-4">
+            <div>
+              <label className="mb-1 block text-xs font-bold text-[var(--text-muted)]">
+                {t('teacherFullNameInput')}
+              </label>
+              <input
+                type="text"
+                value={editingTeacher.fullName || ''}
+                onChange={(e) => setEditingTeacher({ ...editingTeacher, fullName: e.target.value })}
+                className="min-h-[44px] w-full rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-3 text-sm"
+              />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-[var(--text-muted)]">
+                  {t('teacherUsernameLabel')}
+                </label>
+                <input
+                  type="text"
+                  value={editingTeacher.username || ''}
+                  onChange={(e) => setEditingTeacher({ ...editingTeacher, username: e.target.value })}
+                  className="min-h-[44px] w-full rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-3 font-mono text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-[var(--text-muted)]">
+                  {editingTeacher.teacherId ? t('teacherNewPassHint') : t('teacherPasswordLabel')}
+                </label>
+                <input
+                  type="password"
+                  value={editingTeacher.password || ''}
+                  onChange={(e) => setEditingTeacher({ ...editingTeacher, password: e.target.value })}
+                  placeholder="••••••"
+                  className="min-h-[44px] w-full rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-3 font-mono text-sm"
+                />
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1.5 text-xs font-bold text-[var(--text-muted)]">
+                {t('assignedSubjectsLabel')}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {subjects.map((sub) => {
+                  const list = editingTeacher.assignedSubjects || [];
+                  const checked = list.includes(sub.id);
+                  return (
+                    <label
+                      key={sub.id}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-2.5 py-1.5 text-xs font-semibold"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => {
+                          const next = checked
+                            ? list.filter((x) => x !== sub.id)
+                            : [...list, sub.id];
+                          setEditingTeacher({ ...editingTeacher, assignedSubjects: next });
+                        }}
+                        className="accent-indigo-600"
+                      />
+                      {lang === 'kk' ? sub.nameKk : sub.nameRu}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1.5 text-xs font-bold text-[var(--text-muted)]">
+                {t('assignedClassesLabel')}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {classesList.map((c) => {
+                  const list = editingTeacher.assignedClasses || [];
+                  const checked = list.includes(c.name);
+                  return (
+                    <label
+                      key={c.id}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-2.5 py-1.5 text-xs font-semibold"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => {
+                          const next = checked
+                            ? list.filter((x) => x !== c.name)
+                            : [...list, c.name];
+                          setEditingTeacher({ ...editingTeacher, assignedClasses: next });
+                        }}
+                        className="accent-indigo-600"
+                      />
+                      {c.name}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold">
+              <input
+                type="checkbox"
+                checked={editingTeacher.active !== false}
+                onChange={(e) => setEditingTeacher({ ...editingTeacher, active: e.target.checked })}
+                className="accent-emerald-600"
+              />
+              Active
+            </label>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingTeacher(null)}
+                className="min-h-[42px] rounded-xl border border-[var(--surface-border)] px-4 text-xs font-bold cursor-pointer"
+              >
+                {t('cancel')}
+              </button>
+              <button
+                type="button"
+                disabled={savingEntity}
+                onClick={() => void handleSaveTeacher()}
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-indigo-600 px-5 text-xs font-extrabold text-white cursor-pointer"
+              >
+                {savingEntity && <Loader2 className="h-4 w-4 animate-spin" />}
+                {t('saveChangesBtn')}
               </button>
             </div>
           </div>

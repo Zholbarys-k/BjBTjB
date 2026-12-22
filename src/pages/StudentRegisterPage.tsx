@@ -4,18 +4,17 @@ import { ArrowLeft, BookOpen, GraduationCap, Loader2, ShieldAlert, User } from '
 import { useLanguage } from '../hooks/useLanguage';
 import { ApiNotConfiguredError, startAttempt } from '../services/api';
 import { getUnlockToken } from '../services/storage';
-import type { ActiveAttempt, AssessmentType, StudentQuestion } from '../types';
+import type { ActiveAttempt, AssessmentType, PublicConfig, StudentQuestion } from '../types';
 
-const PRESET_CLASSES = [
-  '7 «А»', '7 «Ә»', '7 «Б»',
-  '8 «А»', '8 «Ә»', '8 «Б»',
-  '9 «А»', '9 «Ә»', '9 «Б»',
-  '10 «А»', '10 «Ә»', '10 «Б»',
-  '11 «А»', '11 «Ә»', '11 «Б»',
+const FALLBACK_CLASSES = [
+  '7 «А»', '8 «А»', '9 «А»', '10 «А»', '10 «Б»', '11 «А»',
 ];
 
 interface StudentRegisterPageProps {
   assessmentType: AssessmentType;
+  config: PublicConfig | null;
+  selectedSubjectId: string;
+  onSelectSubject: (subjectId: string) => void;
   onStartExam: (payload: {
     attempt: ActiveAttempt;
     questions: StudentQuestion[];
@@ -27,6 +26,9 @@ interface StudentRegisterPageProps {
 
 export function StudentRegisterPage({
   assessmentType,
+  config,
+  selectedSubjectId,
+  onSelectSubject,
   onStartExam,
   onBack,
   onOpenApiSetup,
@@ -40,6 +42,14 @@ export function StudentRegisterPage({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [blockedMode, setBlockedMode] = useState<string | null>(null);
+
+  const subjects = config?.subjects && config.subjects.length > 0
+    ? config.subjects
+    : [{ id: 'informatics', nameKk: 'Информатика', nameRu: 'Информатика', active: true, order: 1 }];
+  const currentSubject = subjects.find((s) => s.id === selectedSubjectId) || subjects[0];
+  const classOptions = config?.classes && config.classes.length > 0
+    ? config.classes.map((c) => c.name)
+    : FALLBACK_CLASSES;
 
   const nameWords = fullName.trim().split(/\s+/).filter(Boolean);
   const isNameValid = nameWords.length >= 2;
@@ -63,6 +73,7 @@ export function StudentRegisterPage({
         assessmentType,
         fullName: fullName.trim().replace(/\s+/g, ' '),
         className: resolvedClass,
+        subjectId: currentSubject.id,
         unlockToken,
       });
 
@@ -118,7 +129,7 @@ export function StudentRegisterPage({
       >
         <div className="bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 px-6 py-6 text-white sm:px-8">
           <span className="inline-flex items-center rounded-full bg-white/15 px-3 py-1 text-xs font-bold">
-            {assessmentType === 'TJB' ? t('tjbShort') : t('bjbShort')} — ИНФОРМАТИКА
+            {assessmentType === 'TJB' ? t('tjbShort') : t('bjbShort')} — {lang === 'kk' ? currentSubject.nameKk : currentSubject.nameRu}
           </span>
           <h1 className="mt-3 font-display text-2xl font-extrabold sm:text-3xl">{t('regTitle')}</h1>
           <p className="mt-1 text-sm text-indigo-100">{t('regSubtitle')}</p>
@@ -186,7 +197,7 @@ export function StudentRegisterPage({
                 }`}
               >
                 <option value="">{t('classSelectPlaceholder')}</option>
-                {PRESET_CLASSES.map((c) => (
+                {classOptions.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
@@ -213,16 +224,31 @@ export function StudentRegisterPage({
             )}
           </div>
 
-          {/* Read-only Subject & Assessment Type */}
-          <div className="grid grid-cols-2 gap-3">
+          {/* Subject & Assessment Type */}
+          <div className="grid gap-3 sm:grid-cols-2">
             <div className="rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] p-3.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+              <label htmlFor="student-subject" className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                 {t('subjectFieldLabel')}
-              </div>
-              <div className="mt-1 flex items-center gap-1.5 text-sm font-bold text-[var(--text-primary)]">
-                <BookOpen className="h-4 w-4 text-indigo-500" />
-                Информатика
-              </div>
+              </label>
+              {subjects.length > 1 ? (
+                <select
+                  id="student-subject"
+                  value={currentSubject.id}
+                  onChange={(e) => onSelectSubject(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[var(--surface-border)] bg-[var(--surface-card)] px-2.5 py-1.5 text-sm font-bold text-[var(--text-primary)] outline-none focus:border-indigo-500"
+                >
+                  {subjects.map((sub) => (
+                    <option key={sub.id} value={sub.id}>
+                      {lang === 'kk' ? sub.nameKk : sub.nameRu}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="mt-1 flex items-center gap-1.5 text-sm font-bold text-[var(--text-primary)]">
+                  <BookOpen className="h-4 w-4 text-indigo-500" />
+                  {lang === 'kk' ? currentSubject.nameKk : currentSubject.nameRu}
+                </div>
+              )}
             </div>
             <div className="rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] p-3.5">
               <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">

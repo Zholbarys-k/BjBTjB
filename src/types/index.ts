@@ -19,6 +19,43 @@ export type QuestionType =
   | 'open_explanation'
   | 'code_write';
 
+export interface SubjectItem {
+  id: string;
+  nameKk: string;
+  nameRu: string;
+  active: boolean;
+  order: number;
+}
+
+export interface ClassItem {
+  id: string;
+  name: string;
+  grade: string;
+  active: boolean;
+  order: number;
+}
+
+export type StaffRole = 'admin' | 'teacher';
+
+export interface StaffSessionInfo {
+  role: StaffRole;
+  username: string;
+  fullName: string;
+  assignedSubjects: string[];
+  assignedClasses: string[];
+}
+
+export interface TeacherAccount {
+  teacherId: string;
+  username: string;
+  fullName: string;
+  assignedSubjects: string[];
+  assignedClasses: string[];
+  active: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface PublicConfig {
   bjbOpen: boolean;
   tjbOpen: boolean;
@@ -39,10 +76,15 @@ export interface PublicConfig {
   bjbMaxScore: number;
   tjbMaxScore: number;
   adminConfigured: boolean;
+  subjects?: SubjectItem[];
+  classes?: ClassItem[];
+  questionStats?: Record<string, { count: number; maxScore: number }>;
 }
 
 export interface StudentQuestion {
   id: string;
+  subjectId?: string;
+  grade?: string;
   assessmentType: AssessmentType;
   variant: VariantType;
   order: number;
@@ -73,7 +115,9 @@ export interface ActiveAttempt {
   sessionToken: string;
   fullName: string;
   className: string;
+  subjectId?: string;
   subject: string;
+  gradeLevel?: string;
   assessmentType: AssessmentType;
   variant: VariantType;
   status: AttemptStatus;
@@ -124,7 +168,9 @@ export interface AdminAttempt {
   studentKey: string;
   fullName: string;
   className: string;
+  subjectId?: string;
   subject: string;
+  gradeLevel?: string;
   assessmentType: AssessmentType;
   variant: VariantType;
   status: AttemptStatus;

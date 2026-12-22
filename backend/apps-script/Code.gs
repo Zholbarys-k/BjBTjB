@@ -16,6 +16,9 @@ const SHEETS = {
   SETTINGS: 'Settings',
   ACCESS: 'AccessAttempts',
   ADMIN_SESSIONS: 'AdminSessions',
+  SUBJECTS: 'Subjects',
+  CLASSES: 'Classes',
+  TEACHERS: 'Teachers',
 };
 
 const MAX_CODE_FAILS = 3;
@@ -50,8 +53,8 @@ function setupDatabase() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
 
   ensureSheet_(ss, SHEETS.ATTEMPTS, [
-    'attemptId', 'sessionToken', 'studentKey', 'fullName', 'className', 'subject',
-    'assessmentType', 'variant', 'status', 'answersJson', 'questionTimesJson',
+    'attemptId', 'sessionToken', 'studentKey', 'fullName', 'className', 'subjectId', 'subject',
+    'gradeLevel', 'assessmentType', 'variant', 'status', 'answersJson', 'questionTimesJson',
     'autoScoresJson', 'manualScoresJson', 'autoScore', 'manualScore', 'totalScore',
     'maxScore', 'percentage', 'grade', 'startedAt', 'expiresAt', 'finishedAt',
     'durationSec', 'violationCount', 'violationReason', 'lastHeartbeatAt',
@@ -64,7 +67,7 @@ function setupDatabase() {
   ]);
 
   ensureSheet_(ss, SHEETS.QUESTIONS, [
-    'id', 'assessmentType', 'variant', 'order', 'type', 'topicKk', 'topicRu',
+    'id', 'subjectId', 'grade', 'assessmentType', 'variant', 'order', 'type', 'topicKk', 'topicRu',
     'promptKk', 'promptRu', 'codeSnippet', 'optionsJsonKk', 'optionsJsonRu',
     'correctAnswerJson', 'points', 'manualReview', 'explanationKk',
     'explanationRu', 'placeholderKk', 'placeholderRu',
@@ -76,7 +79,19 @@ function setupDatabase() {
     'deviceKey', 'assessmentType', 'failCount', 'lockedUntil', 'updatedAt',
   ]);
 
-  ensureSheet_(ss, SHEETS.ADMIN_SESSIONS, ['token', 'createdAt', 'expiresAt']);
+  ensureSheet_(ss, SHEETS.ADMIN_SESSIONS, [
+    'token', 'role', 'teacherId', 'username', 'fullName',
+    'assignedSubjectsJson', 'assignedClassesJson', 'createdAt', 'expiresAt',
+  ]);
+
+  ensureSheet_(ss, SHEETS.SUBJECTS, ['id', 'nameKk', 'nameRu', 'active', 'order']);
+
+  ensureSheet_(ss, SHEETS.CLASSES, ['id', 'name', 'grade', 'active', 'order']);
+
+  ensureSheet_(ss, SHEETS.TEACHERS, [
+    'teacherId', 'username', 'passwordHash', 'fullName',
+    'assignedSubjectsJson', 'assignedClassesJson', 'active', 'createdAt', 'updatedAt',
+  ]);
 
   // Seed default settings if empty
   const settings = getSettingsMap_();
@@ -120,6 +135,9 @@ function setupDatabase() {
   if (qSheet.getLastRow() <= 1) {
     seedDefaultQuestions_();
   }
+
+  // Seed default subject & classes if empty
+  seedDefaultSubjectsAndClasses_();
 
   Logger.log('Дерекқор сәтті дайындалды! Барлық парақтар құрылды.');
   return { ok: true, message: 'Database initialized successfully' };
@@ -219,10 +237,11 @@ function doPost(e) {
     // Read-only actions don't strictly need a write lock
     const writeActions = [
       'verifyAccessCode', 'startAttempt', 'saveAnswers', 'heartbeat',
-      'logViolation', 'submitAttempt', 'adminLogin', 'adminLogout',
+      'logViolation', 'submitAttempt', 'adminLogin', 'teacherLogin', 'adminLogout',
       'adminGradeAttempt', 'adminUnlockAttempt', 'adminDeleteAttempt',
       'adminUpdateSettings', 'adminSaveQuestion', 'adminDeleteQuestion',
-      'adminResetQuestions',
+      'adminResetQuestions', 'adminSaveSubject', 'adminDeleteSubject',
+      'adminSaveClass', 'adminDeleteClass', 'adminSaveTeacher', 'adminDeleteTeacher',
     ];
     if (writeActions.indexOf(action) !== -1) {
       lockAcquired = lock.tryLock(15000);
@@ -266,6 +285,9 @@ function doPost(e) {
       case 'adminLogin':
         return jsonResponse_(handleAdminLogin_(body));
 
+      case 'teacherLogin':
+        return jsonResponse_(handleTeacherLogin_(body));
+
       case 'adminLogout':
         return jsonResponse_(handleAdminLogout_(body));
 
@@ -296,6 +318,24 @@ function doPost(e) {
       case 'adminResetQuestions':
         return jsonResponse_(handleAdminResetQuestions_(body));
 
+      case 'adminSaveSubject':
+        return jsonResponse_(handleAdminSaveSubject_(body));
+
+      case 'adminDeleteSubject':
+        return jsonResponse_(handleAdminDeleteSubject_(body));
+
+      case 'adminSaveClass':
+        return jsonResponse_(handleAdminSaveClass_(body));
+
+      case 'adminDeleteClass':
+        return jsonResponse_(handleAdminDeleteClass_(body));
+
+      case 'adminSaveTeacher':
+        return jsonResponse_(handleAdminSaveTeacher_(body));
+
+      case 'adminDeleteTeacher':
+        return jsonResponse_(handleAdminDeleteTeacher_(body));
+
       default:
         return jsonResponse_({ ok: false, error: 'UNKNOWN_ACTION', message: 'Белгісіз әрекет: ' + action });
     }
@@ -317,6 +357,19 @@ function doPost(e) {
 function getPublicConfig_() {
   const s = getSettingsMap_();
   const props = PropertiesService.getScriptProperties();
+  const subjects = getSubjects_().filter(function (sub) { return sub.active; });
+  const classes = getClasses_().filter(function (cls) { return cls.active; });
+  const allQ = getAllQuestions_();
+
+  const questionStats = {};
+  allQ.forEach(function (q) {
+    if (q.variant !== 'I') return;
+    const key = (q.subjectId || 'informatics') + '|' + (q.grade || '10') + '|' + q.assessmentType;
+    if (!questionStats[key]) questionStats[key] = { count: 0, maxScore: 0 };
+    questionStats[key].count += 1;
+    questionStats[key].maxScore += Number(q.points || 0);
+  });
+
   return {
     bjbOpen: s.bjbOpen !== 'false',
     tjbOpen: s.tjbOpen !== 'false',
@@ -332,11 +385,14 @@ function getPublicConfig_() {
     platformTitle: s.platformTitle || 'БЖБ / ТЖБ ONLINE',
     subjectKk: s.subjectKk || 'Информатика',
     subjectRu: s.subjectRu || 'Информатика',
-    bjbQuestionCount: getQuestionsFor_('BJB', 'I').length,
-    tjbQuestionCount: getQuestionsFor_('TJB', 'I').length,
-    bjbMaxScore: sumMaxScore_(getQuestionsFor_('BJB', 'I')),
-    tjbMaxScore: sumMaxScore_(getQuestionsFor_('TJB', 'I')),
+    bjbQuestionCount: getQuestionsFor_('BJB', 'I', 'informatics', '10').length,
+    tjbQuestionCount: getQuestionsFor_('TJB', 'I', 'informatics', '10').length,
+    bjbMaxScore: sumMaxScore_(getQuestionsFor_('BJB', 'I', 'informatics', '10')),
+    tjbMaxScore: sumMaxScore_(getQuestionsFor_('TJB', 'I', 'informatics', '10')),
     adminConfigured: Boolean(props.getProperty('ADMIN_CODE_HASH')),
+    subjects: subjects,
+    classes: classes,
+    questionStats: questionStats,
   };
 }
 
@@ -471,6 +527,7 @@ function handleCheckStudentStatus_(body) {
   const assessmentType = normalizeType_(body.assessmentType);
   const fullName = String(body.fullName || '').trim();
   const className = String(body.className || '').trim();
+  const subjectId = String(body.subjectId || 'informatics').trim();
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.ATTEMPTS);
   const rows = readTable_(sheet);
 
@@ -479,7 +536,7 @@ function handleCheckStudentStatus_(body) {
     match = rows.find(function (r) { return r.attemptId === attemptId; });
   }
   if (!match && assessmentType && fullName && className) {
-    const key = buildStudentKey_(fullName, className, assessmentType);
+    const key = buildStudentKey_(fullName, className, assessmentType, subjectId);
     match = findActiveOrLatestAttempt_(rows, key);
   }
 
@@ -504,6 +561,7 @@ function handleStartAttempt_(body) {
   const assessmentType = normalizeType_(body.assessmentType);
   const fullName = String(body.fullName || '').trim().replace(/\s+/g, ' ');
   const className = String(body.className || '').trim().replace(/\s+/g, ' ');
+  const subjectId = String(body.subjectId || 'informatics').trim();
   const deviceId = String(body.deviceId || 'unknown').slice(0, 80);
   const userAgent = String(body.userAgent || '').slice(0, 240);
   const unlockToken = String(body.unlockToken || '');
@@ -535,10 +593,18 @@ function handleStartAttempt_(body) {
     return { ok: false, error: 'ACCESS_CODE_REQUIRED', message: 'Кіру коды расталмаған немесе мерзімі өткен.' };
   }
 
+  const subjectsList = getSubjects_();
+  const subjectObj = subjectsList.find(function (sub) { return sub.id === subjectId; });
+  const subjectName = subjectObj ? subjectObj.nameKk : (s.subjectKk || 'Информатика');
+  const classesList = getClasses_();
+  const classObj = classesList.find(function (c) { return c.name === className; });
+  const gradeMatch = className.match(/\d+/);
+  const gradeLevel = classObj ? String(classObj.grade) : (gradeMatch ? gradeMatch[0] : '10');
+
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const attemptsSheet = ss.getSheetByName(SHEETS.ATTEMPTS);
   const rows = readTable_(attemptsSheet);
-  const studentKey = buildStudentKey_(fullName, className, assessmentType);
+  const studentKey = buildStudentKey_(fullName, className, assessmentType, subjectId);
   const existing = findActiveOrLatestAttempt_(rows, studentKey);
 
   if (existing) {
@@ -580,8 +646,15 @@ function handleStartAttempt_(body) {
     setSetting_('tjbVariantCounter', String(counter + 1));
   }
 
-  const questions = getQuestionsFor_(assessmentType, variant);
-  const durationMin = Number(assessmentType === 'TJB' ? (s.tjbDurationMin || 40) : (s.bjbDurationMin || 25));
+  const questions = getQuestionsFor_(assessmentType, variant, subjectId, gradeLevel);
+  if (questions.length === 0) {
+    return {
+      ok: false,
+      error: 'NO_QUESTIONS_FOR_SUBJECT_GRADE',
+      message: 'Таңдалған пән мен сынып үшін тапсырмалар әлі қосылмаған.',
+    };
+  }
+  const durationMin = Number(assessmentType === 'TJB' ? (s.tjbDurationMin || 40) : (s.bjbDurationMin || 40));
   const nowMs = Date.now();
   const startedAt = new Date(nowMs).toISOString();
   const expiresAt = new Date(nowMs + durationMin * 60 * 1000).toISOString();
@@ -595,7 +668,9 @@ function handleStartAttempt_(body) {
     studentKey: studentKey,
     fullName: fullName,
     className: className,
-    subject: s.subjectKk || 'Информатика',
+    subjectId: subjectId,
+    subject: subjectName,
+    gradeLevel: gradeLevel,
     assessmentType: assessmentType,
     variant: variant,
     status: 'in_progress',
@@ -621,7 +696,7 @@ function handleStartAttempt_(body) {
     teacherComment: '',
   });
 
-  appendLog_(attemptId, fullName, className, assessmentType, variant, 'attempt_started', 'Duration: ' + durationMin + ' min; device: ' + deviceId, userAgent);
+  appendLog_(attemptId, fullName, className, assessmentType, variant, 'attempt_started', 'Subject: ' + subjectName + ' (' + gradeLevel + '); Duration: ' + durationMin + ' min; device: ' + deviceId, userAgent);
 
   return {
     ok: true,
@@ -630,7 +705,9 @@ function handleStartAttempt_(body) {
       sessionToken: sessionToken,
       fullName: fullName,
       className: className,
-      subject: s.subjectKk || 'Информатика',
+      subjectId: subjectId,
+      subject: subjectName,
+      gradeLevel: gradeLevel,
       assessmentType: assessmentType,
       variant: variant,
       status: 'in_progress',
@@ -815,7 +892,7 @@ function handleSubmitAttempt_(body) {
 }
 
 function finalizeAttemptRow_(sheet, row, answers, questionTimes, requestedStatus, reason) {
-  const questions = getQuestionsFor_(row.assessmentType, row.variant);
+  const questions = getQuestionsFor_(row.assessmentType, row.variant, row.subjectId || 'informatics', row.gradeLevel || '10');
   const existingManual = safeJsonParse_(row.manualScoresJson, {});
   const autoScores = {};
   let autoTotal = 0;
@@ -946,7 +1023,7 @@ function buildStudentSummary_(row) {
   }
 
   if (showAnswers) {
-    const questions = getQuestionsFor_(row.assessmentType, row.variant);
+    const questions = getQuestionsFor_(row.assessmentType, row.variant, row.subjectId || 'informatics', row.gradeLevel || '10');
     const answers = safeJsonParse_(row.answersJson, {});
     const autoScores = safeJsonParse_(row.autoScoresJson, {});
     const manualScores = safeJsonParse_(row.manualScoresJson, {});
@@ -969,7 +1046,7 @@ function buildStudentSummary_(row) {
   return summary;
 }
 
-// ======================= TEACHER ADMIN PANEL =======================
+// ======================= TEACHER & ADMIN PANEL (RBAC) =======================
 
 function handleAdminLogin_(body) {
   const code = String(body.code || '').trim();
@@ -980,11 +1057,10 @@ function handleAdminLogin_(body) {
     return {
       ok: false,
       error: 'ADMIN_NOT_CONFIGURED',
-      message: 'Мұғалім коды әлі орнатылмаған. Google Apps Script ішінде setAdminCode("...") функциясын іске қосыңыз.',
+      message: 'Админ коды әлі орнатылмаған. Google Apps Script ішінде setAdminCode("...") функциясын іске қосыңыз.',
     };
   }
 
-  // Rate limit admin login attempts via CacheService
   const cache = CacheService.getScriptCache();
   const failKey = 'admin_fail_' + String(body.deviceId || 'global').slice(0, 40);
   const fails = Number(cache.get(failKey) || 0);
@@ -1001,7 +1077,7 @@ function handleAdminLogin_(body) {
     return {
       ok: false,
       error: 'INVALID_ADMIN_CODE',
-      message: 'Мұғалімнің құпия коды қате.',
+      message: 'Админнің құпия коды қате.',
       remainingAttempts: Math.max(0, 5 - (fails + 1)),
     };
   }
@@ -1011,8 +1087,18 @@ function handleAdminLogin_(body) {
   const nowMs = Date.now();
   const expMs = nowMs + ADMIN_SESSION_MS;
   const sessionSheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.ADMIN_SESSIONS);
+  ensureSheet_(SpreadsheetApp.getActiveSpreadsheet(), SHEETS.ADMIN_SESSIONS, [
+    'token', 'role', 'teacherId', 'username', 'fullName',
+    'assignedSubjectsJson', 'assignedClassesJson', 'createdAt', 'expiresAt',
+  ]);
   appendRowObject_(sessionSheet, {
     token: token,
+    role: 'admin',
+    teacherId: 'ADMIN',
+    username: 'admin',
+    fullName: 'Администратор',
+    assignedSubjectsJson: '["*"]',
+    assignedClassesJson: '["*"]',
     createdAt: new Date(nowMs).toISOString(),
     expiresAt: new Date(expMs).toISOString(),
   });
@@ -1020,6 +1106,75 @@ function handleAdminLogin_(body) {
   return {
     ok: true,
     adminToken: token,
+    role: 'admin',
+    fullName: 'Администратор',
+    expiresAt: new Date(expMs).toISOString(),
+    serverTime: new Date(nowMs).toISOString(),
+  };
+}
+
+function handleTeacherLogin_(body) {
+  const username = String(body.username || '').trim().toLowerCase();
+  const password = String(body.password || '');
+
+  if (!username || !password) {
+    return { ok: false, error: 'INVALID_CREDENTIALS', message: 'Логин мен парольді енгізіңіз.' };
+  }
+
+  const cache = CacheService.getScriptCache();
+  const failKey = 'teacher_fail_' + String(body.deviceId || 'global').slice(0, 40);
+  const fails = Number(cache.get(failKey) || 0);
+  if (fails >= 5) {
+    return { ok: false, error: 'ADMIN_LOCKED', message: 'Тым көп қате әрекет. 10 минуттан кейін қайталап көріңіз.' };
+  }
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  ensureSheet_(ss, SHEETS.TEACHERS, [
+    'teacherId', 'username', 'passwordHash', 'fullName',
+    'assignedSubjectsJson', 'assignedClassesJson', 'active', 'createdAt', 'updatedAt',
+  ]);
+  const teachers = readTable_(ss.getSheetByName(SHEETS.TEACHERS));
+  const match = teachers.find(function (t) {
+    return String(t.username || '').trim().toLowerCase() === username;
+  });
+
+  if (!match || String(match.active) === 'false' || hashSecret_(password) !== String(match.passwordHash)) {
+    cache.put(failKey, String(fails + 1), 600);
+    return {
+      ok: false,
+      error: 'INVALID_CREDENTIALS',
+      message: 'Логин немесе пароль қате (немесе аккаунт өшірілген).',
+      remainingAttempts: Math.max(0, 5 - (fails + 1)),
+    };
+  }
+
+  cache.remove(failKey);
+  const token = 'TCH-' + Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 12);
+  const nowMs = Date.now();
+  const expMs = nowMs + ADMIN_SESSION_MS;
+  const sessionSheet = ss.getSheetByName(SHEETS.ADMIN_SESSIONS);
+  ensureSheet_(ss, SHEETS.ADMIN_SESSIONS, [
+    'token', 'role', 'teacherId', 'username', 'fullName',
+    'assignedSubjectsJson', 'assignedClassesJson', 'createdAt', 'expiresAt',
+  ]);
+  appendRowObject_(sessionSheet, {
+    token: token,
+    role: 'teacher',
+    teacherId: match.teacherId,
+    username: match.username,
+    fullName: match.fullName,
+    assignedSubjectsJson: match.assignedSubjectsJson || '["*"]',
+    assignedClassesJson: match.assignedClassesJson || '["*"]',
+    createdAt: new Date(nowMs).toISOString(),
+    expiresAt: new Date(expMs).toISOString(),
+  });
+
+  return {
+    ok: true,
+    adminToken: token,
+    role: 'teacher',
+    fullName: match.fullName,
+    username: match.username,
     expiresAt: new Date(expMs).toISOString(),
     serverTime: new Date(nowMs).toISOString(),
   };
@@ -1036,7 +1191,7 @@ function handleAdminLogout_(body) {
   return { ok: true };
 }
 
-function requireAdmin_(token) {
+function requireSession_(token, requireSuperAdmin) {
   if (!token) throw new Error('UNAUTHORIZED');
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.ADMIN_SESSIONS);
   const rows = readTable_(sheet);
@@ -1046,15 +1201,39 @@ function requireAdmin_(token) {
     sheet.deleteRow(match._rowIndex);
     throw new Error('SESSION_EXPIRED');
   }
-  return true;
+  const role = String(match.role || 'admin');
+  if (requireSuperAdmin && role !== 'admin') {
+    throw new Error('FORBIDDEN');
+  }
+  return {
+    token: match.token,
+    role: role,
+    teacherId: match.teacherId || 'ADMIN',
+    username: match.username || 'admin',
+    fullName: match.fullName || 'Администратор',
+    assignedSubjects: safeJsonParse_(match.assignedSubjectsJson, ['*']),
+    assignedClasses: safeJsonParse_(match.assignedClassesJson, ['*']),
+  };
+}
+
+function isAttemptAllowedForSession_(attempt, session) {
+  if (session.role === 'admin') return true;
+  const subOk = session.assignedSubjects.indexOf('*') !== -1 ||
+    session.assignedSubjects.indexOf(attempt.subjectId || 'informatics') !== -1;
+  const clsOk = session.assignedClasses.indexOf('*') !== -1 ||
+    session.assignedClasses.indexOf(attempt.className) !== -1;
+  return subOk && clsOk;
 }
 
 function handleAdminGetDashboard_(body) {
-  requireAdmin_(body.adminToken);
+  const session = requireSession_(body.adminToken, false);
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const attempts = readTable_(ss.getSheetByName(SHEETS.ATTEMPTS)).map(function (r) {
+  const allAttempts = readTable_(ss.getSheetByName(SHEETS.ATTEMPTS)).map(function (r) {
     const obj = cloneWithoutMeta_(r);
     delete obj.sessionToken;
+    obj.subjectId = r.subjectId || 'informatics';
+    obj.subject = r.subject || 'Информатика';
+    obj.gradeLevel = r.gradeLevel || '10';
     obj.answers = safeJsonParse_(r.answersJson, {});
     obj.questionTimes = safeJsonParse_(r.questionTimesJson, {});
     obj.autoScores = safeJsonParse_(r.autoScoresJson, {});
@@ -1069,8 +1248,21 @@ function handleAdminGetDashboard_(body) {
     return obj;
   });
 
-  const logs = readTable_(ss.getSheetByName(SHEETS.LOGS)).map(cloneWithoutMeta_).reverse().slice(0, 500);
-  const questions = getAllQuestions_();
+  const attempts = allAttempts.filter(function (a) { return isAttemptAllowedForSession_(a, session); });
+  const allowedAttemptIds = {};
+  attempts.forEach(function (a) { allowedAttemptIds[a.attemptId] = true; });
+
+  const allLogs = readTable_(ss.getSheetByName(SHEETS.LOGS)).map(cloneWithoutMeta_).reverse();
+  const logs = (session.role === 'admin'
+    ? allLogs
+    : allLogs.filter(function (l) { return allowedAttemptIds[l.attemptId] || session.assignedClasses.indexOf(l.className) !== -1; })
+  ).slice(0, 500);
+
+  const allQuestions = getAllQuestions_();
+  const questions = session.role === 'admin' || session.assignedSubjects.indexOf('*') !== -1
+    ? allQuestions
+    : allQuestions.filter(function (q) { return session.assignedSubjects.indexOf(q.subjectId || 'informatics') !== -1; });
+
   const config = getPublicConfig_();
 
   const stats = {
@@ -1087,9 +1279,19 @@ function handleAdminGetDashboard_(body) {
 
   return {
     ok: true,
+    sessionInfo: {
+      role: session.role,
+      username: session.username,
+      fullName: session.fullName,
+      assignedSubjects: session.assignedSubjects,
+      assignedClasses: session.assignedClasses,
+    },
     attempts: attempts,
     logs: logs,
     questions: questions,
+    subjects: getSubjects_(),
+    classes: getClasses_(),
+    teachers: session.role === 'admin' ? getTeachersSanitized_() : [],
     settings: config,
     stats: stats,
     serverTime: nowIso_(),
@@ -1097,18 +1299,22 @@ function handleAdminGetDashboard_(body) {
 }
 
 function handleAdminGetAttemptDetail_(body) {
-  requireAdmin_(body.adminToken);
+  const session = requireSession_(body.adminToken, false);
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.ATTEMPTS);
   const row = findAttemptById_(sheet, String(body.attemptId || ''));
   if (!row) return { ok: false, error: 'NOT_FOUND' };
+  if (!isAttemptAllowedForSession_(row, session)) throw new Error('FORBIDDEN');
+
   const attempt = cloneWithoutMeta_(row);
   delete attempt.sessionToken;
+  attempt.subjectId = row.subjectId || 'informatics';
+  attempt.gradeLevel = row.gradeLevel || '10';
   attempt.answers = safeJsonParse_(row.answersJson, {});
   attempt.questionTimes = safeJsonParse_(row.questionTimesJson, {});
   attempt.autoScores = safeJsonParse_(row.autoScoresJson, {});
   attempt.manualScores = safeJsonParse_(row.manualScoresJson, {});
 
-  const questions = getQuestionsFor_(row.assessmentType, row.variant);
+  const questions = getQuestionsFor_(row.assessmentType, row.variant, attempt.subjectId, attempt.gradeLevel);
   const logs = readTable_(SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.LOGS))
     .filter(function (l) { return l.attemptId === row.attemptId; })
     .map(cloneWithoutMeta_);
@@ -1117,7 +1323,7 @@ function handleAdminGetAttemptDetail_(body) {
 }
 
 function handleAdminGradeAttempt_(body) {
-  requireAdmin_(body.adminToken);
+  const session = requireSession_(body.adminToken, false);
   const attemptId = String(body.attemptId || '');
   const manualScores = body.manualScores && typeof body.manualScores === 'object' ? body.manualScores : {};
   const teacherComment = String(body.teacherComment || '').slice(0, 1000);
@@ -1125,8 +1331,9 @@ function handleAdminGradeAttempt_(body) {
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.ATTEMPTS);
   const row = findAttemptById_(sheet, attemptId);
   if (!row) return { ok: false, error: 'NOT_FOUND' };
+  if (!isAttemptAllowedForSession_(row, session)) throw new Error('FORBIDDEN');
 
-  const questions = getQuestionsFor_(row.assessmentType, row.variant);
+  const questions = getQuestionsFor_(row.assessmentType, row.variant, row.subjectId || 'informatics', row.gradeLevel || '10');
   const autoScores = safeJsonParse_(row.autoScoresJson, {});
   let autoTotal = 0;
   let manualTotal = 0;
@@ -1178,11 +1385,12 @@ function handleAdminGradeAttempt_(body) {
 }
 
 function handleAdminUnlockAttempt_(body) {
-  requireAdmin_(body.adminToken);
+  const session = requireSession_(body.adminToken, false);
   const attemptId = String(body.attemptId || '');
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.ATTEMPTS);
   const row = findAttemptById_(sheet, attemptId);
   if (!row) return { ok: false, error: 'NOT_FOUND' };
+  if (!isAttemptAllowedForSession_(row, session)) throw new Error('FORBIDDEN');
 
   // Mark studentKey as archived so the student can legitimately start a fresh attempt
   const archivedKey = row.studentKey + '|unlocked_' + Date.now();
@@ -1190,24 +1398,25 @@ function handleAdminUnlockAttempt_(body) {
     studentKey: archivedKey,
     unlockedAt: nowIso_(),
   });
-  appendLog_(attemptId, row.fullName, row.className, row.assessmentType, row.variant, 'teacher_unlocked', 'Student unlocked to allow retake', '');
+  appendLog_(attemptId, row.fullName, row.className, row.assessmentType, row.variant, 'teacher_unlocked', 'Unlocked by ' + session.username, '');
 
   return { ok: true, serverTime: nowIso_() };
 }
 
 function handleAdminDeleteAttempt_(body) {
-  requireAdmin_(body.adminToken);
+  const session = requireSession_(body.adminToken, false);
   const attemptId = String(body.attemptId || '');
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.ATTEMPTS);
   const row = findAttemptById_(sheet, attemptId);
   if (!row) return { ok: false, error: 'NOT_FOUND' };
+  if (!isAttemptAllowedForSession_(row, session)) throw new Error('FORBIDDEN');
   sheet.deleteRow(row._rowIndex);
-  appendLog_(attemptId, row.fullName, row.className, row.assessmentType, row.variant, 'teacher_deleted', 'Attempt removed by teacher', '');
+  appendLog_(attemptId, row.fullName, row.className, row.assessmentType, row.variant, 'teacher_deleted', 'Removed by ' + session.username, '');
   return { ok: true, serverTime: nowIso_() };
 }
 
 function handleAdminUpdateSettings_(body) {
-  requireAdmin_(body.adminToken);
+  requireSession_(body.adminToken, true);
   const s = body.settings || {};
   const allowedKeys = [
     'bjbOpen', 'tjbOpen', 'bjbDurationMin', 'tjbDurationMin',
@@ -1245,15 +1454,29 @@ function handleAdminUpdateSettings_(body) {
 }
 
 function handleAdminSaveQuestion_(body) {
-  requireAdmin_(body.adminToken);
+  const session = requireSession_(body.adminToken, false);
   const q = body.question;
   if (!q || !q.id) return { ok: false, error: 'INVALID_QUESTION' };
-  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.QUESTIONS);
+  const subjectId = String(q.subjectId || 'informatics');
+  if (session.role !== 'admin' && session.assignedSubjects.indexOf('*') === -1 && session.assignedSubjects.indexOf(subjectId) === -1) {
+    throw new Error('FORBIDDEN');
+  }
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEETS.QUESTIONS);
+  ensureSheet_(ss, SHEETS.QUESTIONS, [
+    'id', 'subjectId', 'grade', 'assessmentType', 'variant', 'order', 'type', 'topicKk', 'topicRu',
+    'promptKk', 'promptRu', 'codeSnippet', 'optionsJsonKk', 'optionsJsonRu',
+    'correctAnswerJson', 'points', 'manualReview', 'explanationKk',
+    'explanationRu', 'placeholderKk', 'placeholderRu',
+  ]);
   const rows = readTable_(sheet);
   const existing = rows.find(function (r) { return r.id === q.id; });
 
   const record = {
     id: String(q.id),
+    subjectId: subjectId,
+    grade: String(q.grade || '10'),
     assessmentType: normalizeType_(q.assessmentType) || 'TJB',
     variant: String(q.variant || 'I'),
     order: Number(q.order || 1),
@@ -1284,7 +1507,7 @@ function handleAdminSaveQuestion_(body) {
 }
 
 function handleAdminDeleteQuestion_(body) {
-  requireAdmin_(body.adminToken);
+  requireSession_(body.adminToken, false);
   const id = String(body.questionId || '');
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.QUESTIONS);
   const rows = readTable_(sheet);
@@ -1295,7 +1518,7 @@ function handleAdminDeleteQuestion_(body) {
 }
 
 function handleAdminResetQuestions_(body) {
-  requireAdmin_(body.adminToken);
+  requireSession_(body.adminToken, true);
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.QUESTIONS);
   if (sheet.getLastRow() > 1) {
     sheet.deleteRows(2, sheet.getLastRow() - 1);
@@ -1304,26 +1527,269 @@ function handleAdminResetQuestions_(body) {
   return { ok: true, questions: getAllQuestions_(), serverTime: nowIso_() };
 }
 
+// ======================= SUBJECTS, CLASSES & TEACHERS (ADMIN ONLY) =======================
+
+function getSubjects_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ensureSheet_(ss, SHEETS.SUBJECTS, ['id', 'nameKk', 'nameRu', 'active', 'order']);
+  const rows = readTable_(sheet);
+  if (rows.length === 0) {
+    seedDefaultSubjectsAndClasses_();
+    return readTable_(sheet).map(parseSubjectRow_);
+  }
+  return rows.map(parseSubjectRow_).sort(function (a, b) { return a.order - b.order; });
+}
+
+function parseSubjectRow_(r) {
+  return {
+    id: String(r.id),
+    nameKk: String(r.nameKk || r.id),
+    nameRu: String(r.nameRu || r.nameKk || r.id),
+    active: String(r.active) !== 'false',
+    order: Number(r.order || 0),
+  };
+}
+
+function getClasses_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ensureSheet_(ss, SHEETS.CLASSES, ['id', 'name', 'grade', 'active', 'order']);
+  const rows = readTable_(sheet);
+  if (rows.length === 0) {
+    seedDefaultSubjectsAndClasses_();
+    return readTable_(sheet).map(parseClassRow_);
+  }
+  return rows.map(parseClassRow_).sort(function (a, b) {
+    if (a.grade !== b.grade) return Number(a.grade) - Number(b.grade);
+    return a.order - b.order || a.name.localeCompare(b.name);
+  });
+}
+
+function parseClassRow_(r) {
+  return {
+    id: String(r.id),
+    name: String(r.name),
+    grade: String(r.grade || '10'),
+    active: String(r.active) !== 'false',
+    order: Number(r.order || 0),
+  };
+}
+
+function getTeachersSanitized_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ensureSheet_(ss, SHEETS.TEACHERS, [
+    'teacherId', 'username', 'passwordHash', 'fullName',
+    'assignedSubjectsJson', 'assignedClassesJson', 'active', 'createdAt', 'updatedAt',
+  ]);
+  return readTable_(sheet).map(function (r) {
+    return {
+      teacherId: String(r.teacherId),
+      username: String(r.username),
+      fullName: String(r.fullName),
+      assignedSubjects: safeJsonParse_(r.assignedSubjectsJson, ['*']),
+      assignedClasses: safeJsonParse_(r.assignedClassesJson, ['*']),
+      active: String(r.active) !== 'false',
+      createdAt: String(r.createdAt || ''),
+      updatedAt: String(r.updatedAt || ''),
+    };
+  });
+}
+
+function seedDefaultSubjectsAndClasses_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const subSheet = ensureSheet_(ss, SHEETS.SUBJECTS, ['id', 'nameKk', 'nameRu', 'active', 'order']);
+  if (subSheet.getLastRow() <= 1) {
+    appendRowObject_(subSheet, {
+      id: 'informatics',
+      nameKk: 'Информатика',
+      nameRu: 'Информатика',
+      active: 'true',
+      order: 1,
+    });
+  }
+
+  const clsSheet = ensureSheet_(ss, SHEETS.CLASSES, ['id', 'name', 'grade', 'active', 'order']);
+  if (clsSheet.getLastRow() <= 1) {
+    const defaults = [
+      { id: 'CLS-7A', name: '7 «А»', grade: '7', order: 1 },
+      { id: 'CLS-8A', name: '8 «А»', grade: '8', order: 2 },
+      { id: 'CLS-9A', name: '9 «А»', grade: '9', order: 3 },
+      { id: 'CLS-10A', name: '10 «А»', grade: '10', order: 4 },
+      { id: 'CLS-10B', name: '10 «Б»', grade: '10', order: 5 },
+      { id: 'CLS-11A', name: '11 «А»', grade: '11', order: 6 },
+    ];
+    defaults.forEach(function (c) {
+      appendRowObject_(clsSheet, {
+        id: c.id,
+        name: c.name,
+        grade: c.grade,
+        active: 'true',
+        order: c.order,
+      });
+    });
+  }
+}
+
+function handleAdminSaveSubject_(body) {
+  requireSession_(body.adminToken, true);
+  const sub = body.subject;
+  if (!sub || !sub.nameKk) return { ok: false, error: 'INVALID_SUBJECT' };
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ensureSheet_(ss, SHEETS.SUBJECTS, ['id', 'nameKk', 'nameRu', 'active', 'order']);
+  const rows = readTable_(sheet);
+  const id = String(sub.id || ('subj-' + Utilities.getUuid().slice(0, 6))).toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  const existing = rows.find(function (r) { return r.id === id; });
+
+  const record = {
+    id: id,
+    nameKk: String(sub.nameKk).trim(),
+    nameRu: String(sub.nameRu || sub.nameKk).trim(),
+    active: sub.active !== false ? 'true' : 'false',
+    order: Number(sub.order || rows.length + 1),
+  };
+
+  if (existing) updateRowByIndex_(sheet, existing._rowIndex, record);
+  else appendRowObject_(sheet, record);
+
+  return { ok: true, subjects: getSubjects_(), serverTime: nowIso_() };
+}
+
+function handleAdminDeleteSubject_(body) {
+  requireSession_(body.adminToken, true);
+  const id = String(body.subjectId || '');
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.SUBJECTS);
+  const rows = readTable_(sheet);
+  const existing = rows.find(function (r) { return r.id === id; });
+  if (!existing) return { ok: false, error: 'NOT_FOUND' };
+  sheet.deleteRow(existing._rowIndex);
+  return { ok: true, subjects: getSubjects_(), serverTime: nowIso_() };
+}
+
+function handleAdminSaveClass_(body) {
+  requireSession_(body.adminToken, true);
+  const cls = body.classItem;
+  if (!cls || !cls.name) return { ok: false, error: 'INVALID_CLASS' };
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ensureSheet_(ss, SHEETS.CLASSES, ['id', 'name', 'grade', 'active', 'order']);
+  const rows = readTable_(sheet);
+  const id = String(cls.id || ('CLS-' + Utilities.getUuid().slice(0, 6).toUpperCase()));
+  const existing = rows.find(function (r) { return r.id === id; });
+
+  const record = {
+    id: id,
+    name: String(cls.name).trim(),
+    grade: String(cls.grade || '10').trim(),
+    active: cls.active !== false ? 'true' : 'false',
+    order: Number(cls.order || rows.length + 1),
+  };
+
+  if (existing) updateRowByIndex_(sheet, existing._rowIndex, record);
+  else appendRowObject_(sheet, record);
+
+  return { ok: true, classes: getClasses_(), serverTime: nowIso_() };
+}
+
+function handleAdminDeleteClass_(body) {
+  requireSession_(body.adminToken, true);
+  const id = String(body.classId || '');
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.CLASSES);
+  const rows = readTable_(sheet);
+  const existing = rows.find(function (r) { return r.id === id; });
+  if (!existing) return { ok: false, error: 'NOT_FOUND' };
+  sheet.deleteRow(existing._rowIndex);
+  return { ok: true, classes: getClasses_(), serverTime: nowIso_() };
+}
+
+function handleAdminSaveTeacher_(body) {
+  requireSession_(body.adminToken, true);
+  const t = body.teacher;
+  if (!t || !t.username || !t.fullName) {
+    return { ok: false, error: 'INVALID_TEACHER', message: 'Мұғалімнің аты-жөні мен логині міндетті.' };
+  }
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ensureSheet_(ss, SHEETS.TEACHERS, [
+    'teacherId', 'username', 'passwordHash', 'fullName',
+    'assignedSubjectsJson', 'assignedClassesJson', 'active', 'createdAt', 'updatedAt',
+  ]);
+  const rows = readTable_(sheet);
+  const cleanUsername = String(t.username).trim().toLowerCase();
+  const existingById = t.teacherId ? rows.find(function (r) { return r.teacherId === t.teacherId; }) : null;
+  const duplicateUser = rows.find(function (r) {
+    return String(r.username || '').trim().toLowerCase() === cleanUsername &&
+      (!existingById || r.teacherId !== existingById.teacherId);
+  });
+  if (duplicateUser) {
+    return { ok: false, error: 'USERNAME_EXISTS', message: 'Бұл логин басқа мұғалімде тіркелген.' };
+  }
+
+  const newPass = String(t.password || '').trim();
+  if (!existingById && newPass.length < 4) {
+    return { ok: false, error: 'WEAK_PASSWORD', message: 'Пароль кемінде 4 таңбадан тұруы керек.' };
+  }
+
+  const passwordHash = newPass.length >= 4
+    ? hashSecret_(newPass)
+    : (existingById ? String(existingById.passwordHash) : '');
+
+  const record = {
+    teacherId: existingById ? existingById.teacherId : ('TCH-' + Utilities.getUuid().slice(0, 8).toUpperCase()),
+    username: cleanUsername,
+    passwordHash: passwordHash,
+    fullName: String(t.fullName).trim(),
+    assignedSubjectsJson: JSON.stringify(Array.isArray(t.assignedSubjects) && t.assignedSubjects.length ? t.assignedSubjects : ['*']),
+    assignedClassesJson: JSON.stringify(Array.isArray(t.assignedClasses) && t.assignedClasses.length ? t.assignedClasses : ['*']),
+    active: t.active !== false ? 'true' : 'false',
+    createdAt: existingById ? String(existingById.createdAt || nowIso_()) : nowIso_(),
+    updatedAt: nowIso_(),
+  };
+
+  if (existingById) updateRowByIndex_(sheet, existingById._rowIndex, record);
+  else appendRowObject_(sheet, record);
+
+  return { ok: true, teachers: getTeachersSanitized_(), serverTime: nowIso_() };
+}
+
+function handleAdminDeleteTeacher_(body) {
+  requireSession_(body.adminToken, true);
+  const teacherId = String(body.teacherId || '');
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.TEACHERS);
+  const rows = readTable_(sheet);
+  const existing = rows.find(function (r) { return r.teacherId === teacherId; });
+  if (!existing) return { ok: false, error: 'NOT_FOUND' };
+  sheet.deleteRow(existing._rowIndex);
+  return { ok: true, teachers: getTeachersSanitized_(), serverTime: nowIso_() };
+}
+
 // ======================= QUESTIONS HELPERS =======================
 
 function getAllQuestions_() {
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.QUESTIONS);
   return readTable_(sheet).map(parseQuestionRow_).sort(function (a, b) {
+    if (a.subjectId !== b.subjectId) return a.subjectId.localeCompare(b.subjectId);
+    if (a.grade !== b.grade) return a.grade.localeCompare(b.grade);
     if (a.assessmentType !== b.assessmentType) return a.assessmentType.localeCompare(b.assessmentType);
     if (a.variant !== b.variant) return a.variant.localeCompare(b.variant);
     return a.order - b.order;
   });
 }
 
-function getQuestionsFor_(assessmentType, variant) {
-  return getAllQuestions_().filter(function (q) {
-    return q.assessmentType === assessmentType && q.variant === variant;
+function getQuestionsFor_(assessmentType, variant, subjectId, grade) {
+  const targetSub = String(subjectId || 'informatics');
+  const targetGrade = String(grade || '10');
+  const all = getAllQuestions_().filter(function (q) {
+    return q.assessmentType === assessmentType &&
+      q.variant === variant &&
+      (q.subjectId || 'informatics') === targetSub;
   });
+  const exact = all.filter(function (q) { return String(q.grade || '10') === targetGrade; });
+  if (exact.length > 0) return exact;
+  return all.filter(function (q) { return String(q.grade) === 'ALL'; });
 }
 
 function parseQuestionRow_(r) {
   return {
     id: r.id,
+    subjectId: String(r.subjectId || 'informatics'),
+    grade: String(r.grade || '10'),
     assessmentType: r.assessmentType,
     variant: r.variant,
     order: Number(r.order || 0),
@@ -1378,6 +1844,8 @@ function seedDefaultQuestions_() {
   bank.forEach(function (q) {
     appendRowObject_(sheet, {
       id: q.id,
+      subjectId: q.subjectId || 'informatics',
+      grade: q.grade || '10',
       assessmentType: q.assessmentType,
       variant: q.variant,
       order: q.order,
@@ -1932,6 +2400,17 @@ function ensureSheet_(ss, name, headers) {
     sheet.appendRow(headers);
     sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
     sheet.setFrozenRows(1);
+    return sheet;
+  }
+  // Auto-migrate any newly added columns to existing sheets
+  const lastCol = sheet.getLastColumn();
+  const existingHeaders = lastCol > 0
+    ? sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(String)
+    : [];
+  const missing = headers.filter(function (h) { return existingHeaders.indexOf(h) === -1; });
+  if (missing.length > 0) {
+    const startCol = existingHeaders.length + 1;
+    sheet.getRange(1, startCol, 1, missing.length).setValues([missing]).setFontWeight('bold');
   }
   return sheet;
 }
@@ -2065,7 +2544,7 @@ function normalizeType_(val) {
   return '';
 }
 
-function buildStudentKey_(fullName, className, assessmentType) {
+function buildStudentKey_(fullName, className, assessmentType, subjectId) {
   const norm = function (s) {
     return String(s || '')
       .toLowerCase()
@@ -2073,7 +2552,7 @@ function buildStudentKey_(fullName, className, assessmentType) {
       .replace(/\s+/g, ' ')
       .trim();
   };
-  return norm(fullName) + '|' + norm(className) + '|' + assessmentType;
+  return norm(fullName) + '|' + norm(className) + '|' + String(subjectId || 'informatics') + '|' + assessmentType;
 }
 
 function safeJsonParse_(str, fallback) {

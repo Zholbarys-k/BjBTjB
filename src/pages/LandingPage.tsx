@@ -18,6 +18,8 @@ import type { AssessmentType, PublicConfig } from '../types';
 
 interface LandingPageProps {
   config: PublicConfig | null;
+  selectedSubjectId: string;
+  onSelectSubject: (subjectId: string) => void;
   serverConfigured: boolean;
   serverConnected: boolean;
   serverChecking?: boolean;
@@ -27,13 +29,21 @@ interface LandingPageProps {
 
 export function LandingPage({
   config,
+  selectedSubjectId,
+  onSelectSubject,
   serverConfigured,
   serverConnected,
   serverChecking = false,
   onSelectAssessment,
   onOpenApiSetup,
 }: LandingPageProps) {
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
+
+  const subjects = config?.subjects && config.subjects.length > 0
+    ? config.subjects
+    : [{ id: 'informatics', nameKk: 'Информатика', nameRu: 'Информатика', active: true, order: 1 }];
+  const currentSubject = subjects.find((s) => s.id === selectedSubjectId) || subjects[0];
+  const currentSubjectName = (lang === 'kk' ? currentSubject.nameKk : currentSubject.nameRu).toUpperCase();
 
   const bjbOpen = config ? config.bjbOpen : true;
   const tjbOpen = config ? config.tjbOpen : true;
@@ -117,15 +127,43 @@ export function LandingPage({
             initial={{ opacity: 0, scale: 0.96 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.5, delay: 0.18 }}
-            className="mt-7 inline-flex items-center gap-3 rounded-2xl border border-white/15 bg-white/8 px-6 py-2.5 shadow-xl backdrop-blur-md"
+            className="mt-7 flex flex-wrap items-center justify-center gap-2.5"
           >
-            <Cpu className="h-5 w-5 text-cyan-300" />
-            <span className="text-xs font-semibold uppercase tracking-widest text-slate-300">
-              {t('subjectLabel')}:
-            </span>
-            <span className="font-display text-sm font-extrabold tracking-widest text-white sm:text-base">
-              ИНФОРМАТИКА
-            </span>
+            {subjects.length <= 1 ? (
+              <div className="inline-flex items-center gap-3 rounded-2xl border border-white/15 bg-white/8 px-6 py-2.5 shadow-xl backdrop-blur-md">
+                <Cpu className="h-5 w-5 text-cyan-300" />
+                <span className="text-xs font-semibold uppercase tracking-widest text-slate-300">
+                  {t('subjectLabel')}:
+                </span>
+                <span className="font-display text-sm font-extrabold tracking-widest text-white sm:text-base">
+                  {currentSubjectName}
+                </span>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-white/15 bg-white/8 p-2 shadow-xl backdrop-blur-md">
+                <span className="inline-flex items-center gap-1.5 px-3 text-xs font-semibold uppercase tracking-wider text-slate-300">
+                  <Cpu className="h-4 w-4 text-cyan-300" />
+                  {t('subjectLabel')}:
+                </span>
+                {subjects.map((sub) => {
+                  const active = sub.id === currentSubject.id;
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      onClick={() => onSelectSubject(sub.id)}
+                      className={`min-h-[38px] rounded-xl px-4 text-xs font-extrabold tracking-wide transition cursor-pointer sm:text-sm ${
+                        active
+                          ? 'bg-gradient-to-r from-cyan-500 to-indigo-600 text-white shadow-md'
+                          : 'text-slate-200 hover:bg-white/10'
+                      }`}
+                    >
+                      {lang === 'kk' ? sub.nameKk : sub.nameRu}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </motion.div>
         </section>
 

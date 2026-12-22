@@ -27,6 +27,7 @@ function buildRows(attempts: AdminAttempt[], lang: Language) {
     '№': idx + 1,
     [lang === 'kk' ? 'Аты-жөні' : 'ФИО']: a.fullName,
     [lang === 'kk' ? 'Сыныбы' : 'Класс']: a.className,
+    [lang === 'kk' ? 'Пәні' : 'Предмет']: a.subject || 'Информатика',
     [lang === 'kk' ? 'Бағалау түрі' : 'Тип']: a.assessmentType,
     [lang === 'kk' ? 'Нұсқасы' : 'Вариант']: a.variant,
     [lang === 'kk' ? 'Авто балл' : 'Авто балл']: a.autoScore,

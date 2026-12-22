@@ -27,6 +27,7 @@ import type {
 export function App() {
   const [view, setView] = useState<AppView>('landing');
   const [selectedType, setSelectedType] = useState<AssessmentType>('TJB');
+  const [selectedSubjectId, setSelectedSubjectId] = useState<string>('informatics');
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [serverConfigured, setServerConfigured] = useState<boolean>(isApiConfigured());
   const [serverConnected, setServerConnected] = useState<boolean>(false);
@@ -174,6 +175,8 @@ export function App() {
       {view === 'landing' && (
         <LandingPage
           config={config}
+          selectedSubjectId={selectedSubjectId}
+          onSelectSubject={setSelectedSubjectId}
           serverConfigured={serverConfigured}
           serverConnected={serverConnected}
           serverChecking={serverChecking}
@@ -194,6 +197,9 @@ export function App() {
       {view === 'register' && (
         <StudentRegisterPage
           assessmentType={selectedType}
+          config={config}
+          selectedSubjectId={selectedSubjectId}
+          onSelectSubject={setSelectedSubjectId}
           onStartExam={handleStartExam}
           onBack={() => setView('landing')}
           onOpenApiSetup={() => setApiModalOpen(true)}

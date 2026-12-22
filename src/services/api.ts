@@ -6,9 +6,13 @@ import type {
   AnswerValue,
   AntiCheatLog,
   AssessmentType,
+  ClassItem,
   PublicConfig,
+  StaffSessionInfo,
   StudentQuestion,
+  SubjectItem,
   SubmissionSummary,
+  TeacherAccount,
 } from '../types';
 import { getDeviceId, getStoredApiUrl } from './storage';
 
@@ -110,6 +114,7 @@ export async function startAttempt(params: {
   assessmentType: AssessmentType;
   fullName: string;
   className: string;
+  subjectId: string;
   unlockToken: string;
 }) {
   return postApi<{
@@ -205,12 +210,32 @@ export async function adminLogin(code: string) {
   return postApi<{
     ok: boolean;
     adminToken?: string;
+    role?: 'admin';
+    fullName?: string;
     expiresAt?: string;
     error?: string;
     message?: string;
     remainingAttempts?: number;
   }>('adminLogin', {
     code,
+    deviceId: getDeviceId(),
+  });
+}
+
+export async function teacherLogin(username: string, password: string) {
+  return postApi<{
+    ok: boolean;
+    adminToken?: string;
+    role?: 'teacher';
+    fullName?: string;
+    username?: string;
+    expiresAt?: string;
+    error?: string;
+    message?: string;
+    remainingAttempts?: number;
+  }>('teacherLogin', {
+    username,
+    password,
     deviceId: getDeviceId(),
   });
 }
@@ -222,9 +247,13 @@ export async function adminLogout(adminToken: string) {
 export async function adminGetDashboard(adminToken: string) {
   return postApi<{
     ok: boolean;
+    sessionInfo?: StaffSessionInfo;
     attempts: AdminAttempt[];
     logs: AntiCheatLog[];
     questions: AdminQuestion[];
+    subjects?: SubjectItem[];
+    classes?: ClassItem[];
+    teachers?: TeacherAccount[];
     settings: PublicConfig;
     stats: AdminStats;
     serverTime: string;
@@ -297,4 +326,61 @@ export async function adminResetQuestions(adminToken: string) {
     error?: string;
     message?: string;
   }>('adminResetQuestions', { adminToken });
+}
+
+export async function adminSaveSubject(adminToken: string, subject: Partial<SubjectItem>) {
+  return postApi<{
+    ok: boolean;
+    subjects?: SubjectItem[];
+    error?: string;
+    message?: string;
+  }>('adminSaveSubject', { adminToken, subject });
+}
+
+export async function adminDeleteSubject(adminToken: string, subjectId: string) {
+  return postApi<{
+    ok: boolean;
+    subjects?: SubjectItem[];
+    error?: string;
+    message?: string;
+  }>('adminDeleteSubject', { adminToken, subjectId });
+}
+
+export async function adminSaveClass(adminToken: string, classItem: Partial<ClassItem>) {
+  return postApi<{
+    ok: boolean;
+    classes?: ClassItem[];
+    error?: string;
+    message?: string;
+  }>('adminSaveClass', { adminToken, classItem });
+}
+
+export async function adminDeleteClass(adminToken: string, classId: string) {
+  return postApi<{
+    ok: boolean;
+    classes?: ClassItem[];
+    error?: string;
+    message?: string;
+  }>('adminDeleteClass', { adminToken, classId });
+}
+
+export async function adminSaveTeacher(
+  adminToken: string,
+  teacher: Partial<TeacherAccount> & { password?: string }
+) {
+  return postApi<{
+    ok: boolean;
+    teachers?: TeacherAccount[];
+    error?: string;
+    message?: string;
+  }>('adminSaveTeacher', { adminToken, teacher });
+}
+
+export async function adminDeleteTeacher(adminToken: string, teacherId: string) {
+  return postApi<{
+    ok: boolean;
+    teachers?: TeacherAccount[];
+    error?: string;
+    message?: string;
+  }>('adminDeleteTeacher', { adminToken, teacherId });
 }
