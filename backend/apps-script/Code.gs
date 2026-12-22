@@ -131,14 +131,12 @@ function setupDatabase() {
     }
   }
 
-  // Seed default question bank if Questions sheet is empty
-  const qSheet = ss.getSheetByName(SHEETS.QUESTIONS);
-  if (qSheet.getLastRow() <= 1) {
-    seedDefaultQuestions_();
-  }
+  // Seed default question bank or append newly added subjects (e.g. Physics 11)
+  seedMissingDefaultQuestions_();
 
   // Seed default subject & classes if empty
   seedDefaultSubjectsAndClasses_();
+  invalidateConfigCache_();
 
   Logger.log('Дерекқор сәтті дайындалды! Барлық парақтар құрылды.');
   return { ok: true, message: 'Database initialized successfully' };
@@ -1761,13 +1759,23 @@ function getTeachersSanitized_() {
 function seedDefaultSubjectsAndClasses_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const subSheet = ensureSheet_(ss, SHEETS.SUBJECTS, ['id', 'nameKk', 'nameRu', 'active', 'order']);
-  if (subSheet.getLastRow() <= 1) {
+  const existingSubs = readTable_(subSheet).map(function (r) { return String(r.id); });
+  if (existingSubs.indexOf('informatics') === -1) {
     appendRowObject_(subSheet, {
       id: 'informatics',
       nameKk: 'Информатика',
       nameRu: 'Информатика',
       active: 'true',
       order: 1,
+    });
+  }
+  if (existingSubs.indexOf('physics') === -1) {
+    appendRowObject_(subSheet, {
+      id: 'physics',
+      nameKk: 'Физика',
+      nameRu: 'Физика',
+      active: 'true',
+      order: 2,
     });
   }
 
@@ -1780,6 +1788,7 @@ function seedDefaultSubjectsAndClasses_() {
       { id: 'CLS-10A', name: '10 «А»', grade: '10', order: 4 },
       { id: 'CLS-10B', name: '10 «Б»', grade: '10', order: 5 },
       { id: 'CLS-11A', name: '11 «А»', grade: '11', order: 6 },
+      { id: 'CLS-11B', name: '11 «Б»', grade: '11', order: 7 },
     ];
     defaults.forEach(function (c) {
       appendRowObject_(clsSheet, {
@@ -2036,37 +2045,58 @@ function seedDefaultQuestions_() {
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.QUESTIONS);
   const bank = getDefaultQuestionsBank_();
   bank.forEach(function (q) {
-    appendRowObject_(sheet, {
-      id: q.id,
-      subjectId: q.subjectId || 'informatics',
-      grade: q.grade || '10',
-      assessmentType: q.assessmentType,
-      variant: q.variant,
-      order: q.order,
-      type: q.type,
-      topicKk: q.topicKk,
-      topicRu: q.topicRu,
-      promptKk: q.promptKk,
-      promptRu: q.promptRu,
-      codeSnippet: q.codeSnippet || '',
-      optionsJsonKk: JSON.stringify(q.optionsKk || []),
-      optionsJsonRu: JSON.stringify(q.optionsRu || []),
-      correctAnswerJson: JSON.stringify(q.correctAnswer),
-      points: q.points,
-      manualReview: q.manualReview ? 'true' : 'false',
-      explanationKk: q.explanationKk || '',
-      explanationRu: q.explanationRu || '',
-      placeholderKk: q.placeholderKk || '',
-      placeholderRu: q.placeholderRu || '',
-    });
+    appendRowObject_(sheet, formatQuestionRecord_(q));
   });
+}
+
+function seedMissingDefaultQuestions_() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.QUESTIONS);
+  const existingIds = {};
+  readTable_(sheet).forEach(function (r) {
+    existingIds[String(r.id)] = true;
+  });
+  const bank = getDefaultQuestionsBank_();
+  bank.forEach(function (q) {
+    if (!existingIds[q.id]) {
+      appendRowObject_(sheet, formatQuestionRecord_(q));
+    }
+  });
+}
+
+function formatQuestionRecord_(q) {
+  return {
+    id: q.id,
+    subjectId: q.subjectId || 'informatics',
+    grade: q.grade || '10',
+    assessmentType: q.assessmentType,
+    variant: q.variant,
+    order: q.order,
+    type: q.type,
+    topicKk: q.topicKk,
+    topicRu: q.topicRu,
+    promptKk: q.promptKk,
+    promptRu: q.promptRu,
+    codeSnippet: q.codeSnippet || '',
+    optionsJsonKk: JSON.stringify(q.optionsKk || []),
+    optionsJsonRu: JSON.stringify(q.optionsRu || []),
+    correctAnswerJson: JSON.stringify(q.correctAnswer),
+    points: q.points,
+    manualReview: q.manualReview ? 'true' : 'false',
+    explanationKk: q.explanationKk || '',
+    explanationRu: q.explanationRu || '',
+    placeholderKk: q.placeholderKk || '',
+    placeholderRu: q.placeholderRu || '',
+  };
 }
 
 function getDefaultQuestionsBank_() {
   const bjb = getDefaultBjbQuestions_();
   const tjb1 = getDefaultTjbVariant1Questions_();
   const tjb2 = getDefaultTjbVariant2Questions_();
-  return bjb.concat(tjb1, tjb2);
+  const physTjb1 = getDefaultPhysics11TjbVariant1Questions_();
+  const physTjb2 = getDefaultPhysics11TjbVariant2Questions_();
+  const physBjb = getDefaultPhysics11BjbQuestions_();
+  return bjb.concat(tjb1, tjb2, physTjb1, physTjb2, physBjb);
 }
 
 /**
@@ -2581,6 +2611,375 @@ function getDefaultTjbVariant2Questions_() {
       placeholderKk: 'b = [9, 2, 7, 4, 1]\nn = len(b)\n...', placeholderRu: 'b = [9, 2, 7, 4, 1]\nn = len(b)\n...',
     },
   ];
+}
+
+/**
+ * 11-сынып ФИЗИКА ТЖБ — I НҰСҚА (C:\Users\Dell\Desktop\10class\11Fizika.docx негізінде 1-ге 1).
+ * А бөлімі: 10 тест (10 балл) + В бөлімі: 5 құрылымдық есеп (20 балл) = 30 балл.
+ */
+function getDefaultPhysics11TjbVariant1Questions_() {
+  return [
+    {
+      id: 'PHYS11-TJB-I-Q1', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'I', order: 1, type: 'single',
+      topicKk: 'А бөлімі. Толқындық қозғалыс', topicRu: 'Раздел А. Волновое движение',
+      promptKk: '1. Қума толқынның теңдеуі y = 0,04·sin(20πt − 4πx) (м) болса, толқынның ұзындығы (λ) неге тең?',
+      promptRu: '1. Уравнение бегущей волны y = 0,04·sin(20πt − 4πx) (м). Чему равна длина волны (λ)?',
+      optionsKk: ['0,2 м', '0,5 м', '2 м', '4 м'],
+      optionsRu: ['0,2 м', '0,5 м', '2 м', '4 м'],
+      correctAnswer: 1, points: 1, manualReview: false,
+      explanationKk: 'k = 4π = 2π/λ ⇒ λ = 0,5 м (B).',
+      explanationRu: 'k = 4π = 2π/λ ⇒ λ = 0,5 м (B).',
+    },
+    {
+      id: 'PHYS11-TJB-I-Q2', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'I', order: 2, type: 'single',
+      topicKk: 'А бөлімі. Толқындық қозғалыс', topicRu: 'Раздел А. Волновое движение',
+      promptKk: '2. Толқын фронтының әрбір нүктесі екінші ретті толқындардың көзі болып табылады деген тұжырым қалай аталады?',
+      promptRu: '2. Как называется утверждение о том, что каждая точка волнового фронта является источником вторичных волн?',
+      optionsKk: ['Интерференция заңы', 'Гюйгенс принципі', 'Поляризация шарты', 'Дисперсия заңы'],
+      optionsRu: ['Закон интерференции', 'Принцип Гюйгенса', 'Условие поляризации', 'Закон дисперсии'],
+      correctAnswer: 1, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: B — Гюйгенс принципі.',
+      explanationRu: 'Правильный ответ: B — Принцип Гюйгенса.',
+    },
+    {
+      id: 'PHYS11-TJB-I-Q3', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'I', order: 3, type: 'single',
+      topicKk: 'А бөлімі. Тұрғын толқын', topicRu: 'Раздел А. Стоячая волна',
+      promptKk: '3. Тұрғын толқынның көршілес екі түйінінің арақашықтығы неге тең?',
+      promptRu: '3. Чему равно расстояние между двумя соседними узлами стоячей волны?',
+      optionsKk: ['λ', 'λ / 2', 'λ / 4', '2λ'],
+      optionsRu: ['λ', 'λ / 2', 'λ / 4', '2λ'],
+      correctAnswer: 1, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: B — λ / 2.',
+      explanationRu: 'Правильный ответ: B — λ / 2.',
+    },
+    {
+      id: 'PHYS11-TJB-I-Q4', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'I', order: 4, type: 'single',
+      topicKk: 'А бөлімі. Электромагниттік толқындар', topicRu: 'Раздел А. Электромагнитные волны',
+      promptKk: '4. Детекторлы радиоқабылдағыштағы диодтың (детектордың) негізгі қызметі қандай?',
+      promptRu: '4. Какова основная функция диода (детектора) в детекторном радиоприёмнике?',
+      optionsKk: [
+        'Электромагниттік толқындарды күшейту',
+        'Жоғары жиілілікті модульденген тербелістерді төменгі жиілікті дыбыс тербелісінен бөліп алу',
+        'Тербеліс контурын қажетті толқын ұзындығына баптау',
+        'Аналогты сигналды сандық сигналға түрлендіру',
+      ],
+      optionsRu: [
+        'Усиление электромагнитных волн',
+        'Выделение низкочастотных звуковых колебаний из высокочастотных модулированных',
+        'Настройка колебательного контура на нужную длину волны',
+        'Преобразование аналогового сигнала в цифровой',
+      ],
+      correctAnswer: 1, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: B.',
+      explanationRu: 'Правильный ответ: B.',
+    },
+    {
+      id: 'PHYS11-TJB-I-Q5', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'I', order: 5, type: 'single',
+      topicKk: 'А бөлімі. Электромагниттік толқындар', topicRu: 'Раздел А. Электромагнитные волны',
+      promptKk: '5. Аналогты-сандық түрлендіргіш (АСМ/АЦП) қандай қызмет атқарады?',
+      promptRu: '5. Какую функцию выполняет аналого-цифровой преобразователь (АЦП)?',
+      optionsKk: [
+        'Үздіксіз сигналды дискретті (сандық) кодқа айналдырады',
+        'Сандық сигналды үздіксіз дыбысқа айналдырады',
+        'Радиотолқындарды электр энергиясына айналдырады',
+        'Оптикалық сигналды жылуға айналдырады',
+      ],
+      optionsRu: [
+        'Преобразует непрерывный сигнал в дискретный (цифровой) код',
+        'Преобразует цифровой сигнал в непрерывный звук',
+        'Преобразует радиоволны в электрическую энергию',
+        'Преобразует оптический сигнал в тепло',
+      ],
+      correctAnswer: 0, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: A.',
+      explanationRu: 'Правильный ответ: A.',
+    },
+    {
+      id: 'PHYS11-TJB-I-Q6', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'I', order: 6, type: 'single',
+      topicKk: 'А бөлімі. Толқындық оптика', topicRu: 'Раздел А. Волновая оптика',
+      promptKk: '6. Вакуумдегі жарық жылдамдығы c = 3·10⁸ м/с. Сыну көрсеткіші n = 1,5 болатын шыныдағы жарықтың таралу жылдамдығы қандай?',
+      promptRu: '6. Скорость света в вакууме c = 3·10⁸ м/с. Какова скорость распространения света в стекле с показателем преломления n = 1,5?',
+      optionsKk: ['4,5·10⁸ м/с', '2·10⁸ м/с', '1,5·10⁸ м/с', '3·10⁸ м/с'],
+      optionsRu: ['4,5·10⁸ м/с', '2·10⁸ м/с', '1,5·10⁸ м/с', '3·10⁸ м/с'],
+      correctAnswer: 1, points: 1, manualReview: false,
+      explanationKk: 'v = c / n = 3·10⁸ / 1,5 = 2·10⁸ м/с (B).',
+      explanationRu: 'v = c / n = 3·10⁸ / 1,5 = 2·10⁸ м/с (B).',
+    },
+    {
+      id: 'PHYS11-TJB-I-Q7', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'I', order: 7, type: 'single',
+      topicKk: 'А бөлімі. Поляризация', topicRu: 'Раздел А. Поляризация',
+      promptKk: '7. Жарық толқындарының көлденең толқын екендігін дәлелдейтін құбылыс:',
+      promptRu: '7. Явление, доказывающее поперечность световых волн:',
+      optionsKk: ['Интерференция', 'Дифракция', 'Дисперсия', 'Поляризация'],
+      optionsRu: ['Интерференция', 'Дифракция', 'Дисперсия', 'Поляризация'],
+      correctAnswer: 3, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: D — Поляризация.',
+      explanationRu: 'Правильный ответ: D — Поляризация.',
+    },
+    {
+      id: 'PHYS11-TJB-I-Q8', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'I', order: 8, type: 'single',
+      topicKk: 'А бөлімі. Дисперсия', topicRu: 'Раздел А. Дисперсия',
+      promptKk: '8. Ақ жарықтың призма арқылы өткенде спектрлік түстерге жіктелуі қалай аталады?',
+      promptRu: '8. Как называется разложение белого света на спектральные цвета при прохождении через призму?',
+      optionsKk: ['Дисперсия', 'Поляризация', 'Дифракция', 'Когеренттілік'],
+      optionsRu: ['Дисперсия', 'Поляризация', 'Дифракция', 'Когерентность'],
+      correctAnswer: 0, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: A — Дисперсия.',
+      explanationRu: 'Правильный ответ: A — Дисперсия.',
+    },
+    {
+      id: 'PHYS11-TJB-I-Q9', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'I', order: 9, type: 'single',
+      topicKk: 'А бөлімі. Интерференция', topicRu: 'Раздел А. Интерференция',
+      promptKk: '9. Екі когерентті жарық толқынының жол айырымы Δd = kλ (мұндағы k = 0, 1, 2, …) болғанда қандай құбылыс байқалады?',
+      promptRu: '9. Какое явление наблюдается при разности хода двух когерентных световых волн Δd = kλ (k = 0, 1, 2, …)?',
+      optionsKk: ['Толық сөну (минимум)', 'Бір-бірін күшейту (максимум)', 'Поляризация', 'Шағылу'],
+      optionsRu: ['Полное гашение (минимум)', 'Усиление (максимум)', 'Поляризация', 'Отражение'],
+      correctAnswer: 1, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: B — Бір-бірін күшейту (максимум).',
+      explanationRu: 'Правильный ответ: B — Усиление (максимум).',
+    },
+    {
+      id: 'PHYS11-TJB-I-Q10', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'I', order: 10, type: 'single',
+      topicKk: 'А бөлімі. Оптикалық байланыс', topicRu: 'Раздел А. Оптическая связь',
+      promptKk: '10. Заманауи талшықты-оптикалық байланыс желілерінде ақпарат негізінен қандай физикалық құбылысқа сүйеніп беріледі?',
+      promptRu: '10. На каком физическом явлении основана передача информации в современных оптоволоконных линиях связи?',
+      optionsKk: ['Жарықтың поляризациясы', 'Жарықтың толық ішкі шағылуы', 'Жарықтың дифракциясы', 'Жарықтың дисперсиясы'],
+      optionsRu: ['Поляризация света', 'Полное внутреннее отражение света', 'Дифракция света', 'Дисперсия света'],
+      correctAnswer: 1, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: B — Жарықтың толық ішкі шағылуы.',
+      explanationRu: 'Правильный ответ: B — Полное внутреннее отражение света.',
+    },
+    // --- В БӨЛІМІ. Құрылымдық есептер (5 x 4 = 20 балл) ---
+    {
+      id: 'PHYS11-TJB-I-Q11', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'I', order: 11, type: 'open_explanation',
+      topicKk: 'В бөлімі. 1-есеп (Қума толқын)', topicRu: 'Раздел В. Задача 1 (Бегущая волна)',
+      promptKk: '1-есеп (4 балл). Серпімді ортада таралатын қума толқынның теңдеуі: y = 0,06·sin(πt − 0,2πx) (м). Осы толқынның: 1) амплитудасын (A); 2) тербеліс периодын (T); 3) толқын ұзындығын (λ); 4) таралу жылдамдығын (v) толық шешу жолымен табыңыз.',
+      promptRu: 'Задача 1 (4 балла). Уравнение бегущей волны: y = 0,06·sin(πt − 0,2πx) (м). Найдите с полным решением: 1) амплитуду (A); 2) период (T); 3) длину волны (λ); 4) скорость (v).',
+      correctAnswer: '', points: 4, manualReview: true,
+      explanationKk: '1) A = 0,06 м; 2) ω = π = 2π/T ⇒ T = 2 с; 3) k = 0,2π = 2π/λ ⇒ λ = 10 м; 4) v = λ/T = 10/2 = 5 м/с.',
+      explanationRu: '1) A = 0,06 м; 2) ω = π = 2π/T ⇒ T = 2 с; 3) k = 0,2π = 2π/λ ⇒ λ = 10 м; 4) v = λ/T = 10/2 = 5 м/с.',
+      placeholderKk: 'Формулаларды, ХБЖ мәндерін және шешу жолын жазыңыз...', placeholderRu: 'Запишите формулы, единицы СИ и решение...',
+    },
+    {
+      id: 'PHYS11-TJB-I-Q12', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'I', order: 12, type: 'open_explanation',
+      topicKk: 'В бөлімі. 2-есеп (Радиобайланыс)', topicRu: 'Раздел В. Задача 2 (Радиосвязь)',
+      promptKk: '2-есеп (4 балл). Радиоқабылдағыштың тербелмелі контуры индуктивтілігі L = 0,25 мГн катушкадан және сыйымдылығы C = 100 пФ конденсатордан тұрады. Қабылдағыш қандай толқын ұзындығындағы (λ) радиостанцияны қабылдай алады? (c = 3·10⁸ м/с, π ≈ 3,14).',
+      promptRu: 'Задача 2 (4 балла). Колебательный контур приёмника состоит из катушки L = 0,25 мГн и конденсатора C = 100 пФ. На какую длину волны (λ) настроен приёмник? (c = 3·10⁸ м/с, π ≈ 3,14).',
+      correctAnswer: '', points: 4, manualReview: true,
+      explanationKk: 'L = 0,25·10⁻³ Гн, C = 10⁻¹⁰ Ф; λ = 2πc·√(LC) ≈ 297,7 м (≈ 298 м).',
+      explanationRu: 'L = 0,25·10⁻³ Гн, C = 10⁻¹⁰ Ф; λ = 2πc·√(LC) ≈ 297,7 м (≈ 298 м).',
+      placeholderKk: 'ХБЖ-ға келтіріп, Томсон формуласымен есептеңіз...', placeholderRu: 'Переведите в СИ и вычислите по формуле Томсона...',
+    },
+    {
+      id: 'PHYS11-TJB-I-Q13', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'I', order: 13, type: 'open_explanation',
+      topicKk: 'В бөлімі. 3-есеп (Интерференция)', topicRu: 'Раздел В. Задача 3 (Интерференция)',
+      promptKk: '3-есеп (4 балл). Толқын ұзындығы λ = 600 нм монохроматты жарық екі когерентті көзден шығып, экранның M нүктесінде кездеседі. Егер екі сәуленің жол айырымы Δd = 1,5 мкм болса, M нүктесінде максимум әлде минимум байқалатынын есептеп дәлелдеңіз.',
+      promptRu: 'Задача 3 (4 балла). Монохроматический свет λ = 600 нм от двух когерентных источников сходится в точке M. При разности хода Δd = 1,5 мкм определите и докажите: в точке M максимум или минимум?',
+      correctAnswer: '', points: 4, manualReview: true,
+      explanationKk: 'Δd / (λ/2) = 1,5 / 0,3 = 5 (тақ сан) немесе Δd = 2,5λ ⇒ M нүктесінде минимум байқалады.',
+      explanationRu: 'Δd / (λ/2) = 1,5 / 0,3 = 5 (нечётное) или Δd = 2,5λ ⇒ в точке M минимум.',
+      placeholderKk: 'Жол айырымының қатынасын есептеп, қорытынды жасаңыз...', placeholderRu: 'Вычислите отношение разности хода и сделайте вывод...',
+    },
+    {
+      id: 'PHYS11-TJB-I-Q14', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'I', order: 14, type: 'open_explanation',
+      topicKk: 'В бөлімі. 4-есеп (Дифракциялық тор)', topicRu: 'Раздел В. Задача 4 (Дифракционная решётка)',
+      promptKk: '4-есеп (4 балл). Периоды d = 2·10⁻⁵ м дифракциялық торға толқын ұзындығы λ = 500 нм жарық нормаль бағытта түседі. Тордан экранға дейінгі қашықтық L = 2 м. Экрандағы орталық максимумнан бірінші ретті (k = 1) максимумға дейінгі қашықтықты (h) табыңыз (sinφ ≈ tanφ = h/L).',
+      promptRu: 'Задача 4 (4 балла). На дифракционную решётку d = 2·10⁻⁵ м нормально падает свет λ = 500 нм. Расстояние до экрана L = 2 м. Найдите расстояние (h) от центрального до 1-го максимума (k = 1), sinφ ≈ h/L.',
+      correctAnswer: '', points: 4, manualReview: true,
+      explanationKk: 'd·sinφ = kλ ⇒ h = kλL / d = (1 · 500·10⁻⁹ · 2) / (2·10⁻⁵) = 0,05 м = 5 см.',
+      explanationRu: 'd·sinφ = kλ ⇒ h = kλL / d = (1 · 500·10⁻⁹ · 2) / (2·10⁻⁵) = 0,05 м = 5 см.',
+      placeholderKk: 'Дифракциялық тор формуласын жазып, h мәнін табыңыз...', placeholderRu: 'Запишите формулу решётки и найдите h...',
+    },
+    {
+      id: 'PHYS11-TJB-I-Q15', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'I', order: 15, type: 'open_explanation',
+      topicKk: 'В бөлімі. 5-есеп (Малюс заңы)', topicRu: 'Раздел В. Задача 5 (Закон Малюса)',
+      promptKk: '5-есеп (4 балл). Поляризатордан өткен жарықтың интенсивтілігі I₀ = 40 Вт/м². Бұл жарық анализатор арқылы өтеді. Егер поляризатор мен анализатордың өткізу жазықтықтарының арасындағы бұрыш α = 60° болса, анализатордан шыққан жарықтың интенсивтілігін (I) табыңыз.',
+      promptRu: 'Задача 5 (4 балла). Интенсивность света после поляризатора I₀ = 40 Вт/м². Угол между плоскостями поляризатора и анализатора α = 60°. Найдите интенсивность (I) на выходе анализатора.',
+      correctAnswer: '', points: 4, manualReview: true,
+      explanationKk: 'I = I₀·cos²α = 40 · (0,5)² = 40 · 0,25 = 10 Вт/м².',
+      explanationRu: 'I = I₀·cos²α = 40 · (0,5)² = 40 · 0,25 = 10 Вт/м².',
+      placeholderKk: 'Малюс заңы формуласымен есептеңіз...', placeholderRu: 'Вычислите по закону Малюса...',
+    },
+  ];
+}
+
+/**
+ * 11-сынып ФИЗИКА ТЖБ — II НҰСҚА (құрылымы мен балы I нұсқамен бірдей: 15 тапсырма, 30 балл).
+ */
+function getDefaultPhysics11TjbVariant2Questions_() {
+  return [
+    {
+      id: 'PHYS11-TJB-II-Q1', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'II', order: 1, type: 'single',
+      topicKk: 'А бөлімі. Толқындық қозғалыс', topicRu: 'Раздел А. Волновое движение',
+      promptKk: '1. Қума толқынның теңдеуі y = 0,05·sin(10πt − 2πx) (м) болса, толқынның ұзындығы (λ) неге тең?',
+      promptRu: '1. Уравнение бегущей волны y = 0,05·sin(10πt − 2πx) (м). Чему равна длина волны (λ)?',
+      optionsKk: ['0,5 м', '1 м', '2 м', '5 м'],
+      optionsRu: ['0,5 м', '1 м', '2 м', '5 м'],
+      correctAnswer: 1, points: 1, manualReview: false,
+      explanationKk: 'k = 2π = 2π/λ ⇒ λ = 1 м (B).',
+      explanationRu: 'k = 2π = 2π/λ ⇒ λ = 1 м (B).',
+    },
+    {
+      id: 'PHYS11-TJB-II-Q2', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'II', order: 2, type: 'single',
+      topicKk: 'А бөлімі. Толқындық қозғалыс', topicRu: 'Раздел А. Волновое движение',
+      promptKk: '2. Толқындардың кедергіні орағытып өту құбылысы қалай аталады?',
+      promptRu: '2. Как называется явление огибания волнами препятствий?',
+      optionsKk: ['Дисперсия', 'Дифракция', 'Поляризация', 'Резонанс'],
+      optionsRu: ['Дисперсия', 'Дифракция', 'Поляризация', 'Резонанс'],
+      correctAnswer: 1, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: B — Дифракция.',
+      explanationRu: 'Правильный ответ: B — Дифракция.',
+    },
+    {
+      id: 'PHYS11-TJB-II-Q3', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'II', order: 3, type: 'single',
+      topicKk: 'А бөлімі. Тұрғын толқын', topicRu: 'Раздел А. Стоячая волна',
+      promptKk: '3. Тұрғын толқындағы көршілес түйін мен шоқтың (өркештің) арақашықтығы неге тең?',
+      promptRu: '3. Чему равно расстояние между соседними узлом и пучностью стоячей волны?',
+      optionsKk: ['λ / 2', 'λ', 'λ / 4', '2λ'],
+      optionsRu: ['λ / 2', 'λ', 'λ / 4', '2λ'],
+      correctAnswer: 2, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: C — λ / 4.',
+      explanationRu: 'Правильный ответ: C — λ / 4.',
+    },
+    {
+      id: 'PHYS11-TJB-II-Q4', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'II', order: 4, type: 'single',
+      topicKk: 'А бөлімі. Электромагниттік толқындар', topicRu: 'Раздел А. Электромагнитные волны',
+      promptKk: '4. Жоғары жиілікті тасымалдаушы тербелістің амплитудасын дыбыстық жиілік заңымен өзгерту процесі қалай аталады?',
+      promptRu: '4. Как называется процесс изменения амплитуды высокочастотных колебаний по закону звуковой частоты?',
+      optionsKk: ['Модуляция', 'Детектирлеу', 'Интерференция', 'Дифракция'],
+      optionsRu: ['Модуляция', 'Детектирование', 'Интерференция', 'Дифракция'],
+      correctAnswer: 0, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: A — Модуляция.',
+      explanationRu: 'Правильный ответ: A — Модуляция.',
+    },
+    {
+      id: 'PHYS11-TJB-II-Q5', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'II', order: 5, type: 'single',
+      topicKk: 'А бөлімі. Электромагниттік толқындар', topicRu: 'Раздел А. Электромагнитные волны',
+      promptKk: '5. Сандық сигналды қайтадан үздіксіз аналогты сигналға айналдыратын құрылғы:',
+      promptRu: '5. Устройство, преобразующее цифровой сигнал обратно в непрерывный аналоговый сигнал:',
+      optionsKk: ['АСМ (АЦП)', 'САМ (ЦАП)', 'Детектор', 'Поляризатор'],
+      optionsRu: ['АЦП', 'ЦАП', 'Детектор', 'Поляризатор'],
+      correctAnswer: 1, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: B — САМ (ЦАП).',
+      explanationRu: 'Правильный ответ: B — ЦАП.',
+    },
+    {
+      id: 'PHYS11-TJB-II-Q6', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'II', order: 6, type: 'single',
+      topicKk: 'А бөлімі. Толқындық оптика', topicRu: 'Раздел А. Волновая оптика',
+      promptKk: '6. Вакуумдегі жарық жылдамдығы c = 3·10⁸ м/с. Сыну көрсеткіші n = 1,2 болатын ортадағы жарықтың жылдамдығы қандай?',
+      promptRu: '6. Скорость света в вакууме c = 3·10⁸ м/с. Какова скорость света в среде с показателем преломления n = 1,2?',
+      optionsKk: ['3,6·10⁸ м/с', '2,5·10⁸ м/с', '1,5·10⁸ м/с', '2,0·10⁸ м/с'],
+      optionsRu: ['3,6·10⁸ м/с', '2,5·10⁸ м/с', '1,5·10⁸ м/с', '2,0·10⁸ м/с'],
+      correctAnswer: 1, points: 1, manualReview: false,
+      explanationKk: 'v = 3·10⁸ / 1,2 = 2,5·10⁸ м/с (B).',
+      explanationRu: 'v = 3·10⁸ / 1,2 = 2,5·10⁸ м/с (B).',
+    },
+    {
+      id: 'PHYS11-TJB-II-Q7', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'II', order: 7, type: 'single',
+      topicKk: 'А бөлімі. Когеренттілік', topicRu: 'Раздел А. Когерентность',
+      promptKk: '7. Жиіліктері бірдей және фазалар айырымы уақыт бойынша тұрақты толқындар қалай аталады?',
+      promptRu: '7. Как называются волны с одинаковой частотой и постоянной во времени разностью фаз?',
+      optionsKk: ['Когерентті', 'Тұрғын', 'Поляризацияланған', 'Модульденген'],
+      optionsRu: ['Когерентные', 'Стоячие', 'Поляризованные', 'Модулированные'],
+      correctAnswer: 0, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: A — Когерентті.',
+      explanationRu: 'Правильный ответ: A — Когерентные.',
+    },
+    {
+      id: 'PHYS11-TJB-II-Q8', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'II', order: 8, type: 'single',
+      topicKk: 'А бөлімі. Дисперсия', topicRu: 'Раздел А. Дисперсия',
+      promptKk: '8. Ортаның сыну көрсеткішінің түскен жарықтың толқын ұзындығына (жиілігіне) тәуелділігі қандай құбылыс?',
+      promptRu: '8. Зависимость показателя преломления среды от длины волны (частоты) света называется:',
+      optionsKk: ['Интерференция', 'Дифракция', 'Дисперсия', 'Поляризация'],
+      optionsRu: ['Интерференция', 'Дифракция', 'Дисперсия', 'Поляризация'],
+      correctAnswer: 2, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: C — Дисперсия.',
+      explanationRu: 'Правильный ответ: C — Дисперсия.',
+    },
+    {
+      id: 'PHYS11-TJB-II-Q9', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'II', order: 9, type: 'single',
+      topicKk: 'А бөлімі. Интерференция', topicRu: 'Раздел А. Интерференция',
+      promptKk: '9. Екі когерентті толқынның жол айырымы Δd = (2k + 1)·(λ / 2) болғанда экранда не байқалады?',
+      promptRu: '9. Что наблюдается при разности хода двух когерентных волн Δd = (2k + 1)·(λ / 2)?',
+      optionsKk: ['Толық сөну (минимум)', 'Максимум', 'Толық ішкі шағылу', 'Дисперсия'],
+      optionsRu: ['Полное гашение (минимум)', 'Максимум', 'Полное внутреннее отражение', 'Дисперсия'],
+      correctAnswer: 0, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: A — Толық сөну (минимум).',
+      explanationRu: 'Правильный ответ: A — Полное гашение (минимум).',
+    },
+    {
+      id: 'PHYS11-TJB-II-Q10', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'II', order: 10, type: 'single',
+      topicKk: 'А бөлімі. Оптикалық байланыс', topicRu: 'Раздел А. Оптическая связь',
+      promptKk: '10. Талшықты-оптикалық кабельдің ішкі өзегінің сыну көрсеткіші (n₁) сыртқы қабықшасының сыну көрсеткішіне (n₂) қарағанда қандай болуы тиіс?',
+      promptRu: '10. Каким должен быть показатель преломления сердцевины оптоволокна (n₁) по сравнению с оболочкой (n₂)?',
+      optionsKk: ['n₁ < n₂', 'n₁ = n₂', 'n₁ > n₂', 'n₁ = 0'],
+      optionsRu: ['n₁ < n₂', 'n₁ = n₂', 'n₁ > n₂', 'n₁ = 0'],
+      correctAnswer: 2, points: 1, manualReview: false,
+      explanationKk: 'Толық ішкі шағылу шарты бойынша n₁ > n₂ (C).',
+      explanationRu: 'По условию полного внутреннего отражения n₁ > n₂ (C).',
+    },
+    // --- В БӨЛІМІ. Құрылымдық есептер (5 x 4 = 20 балл) ---
+    {
+      id: 'PHYS11-TJB-II-Q11', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'II', order: 11, type: 'open_explanation',
+      topicKk: 'В бөлімі. 1-есеп (Қума толқын)', topicRu: 'Раздел В. Задача 1 (Бегущая волна)',
+      promptKk: '1-есеп (4 балл). Серпімді ортада таралатын қума толқынның теңдеуі: y = 0,08·sin(2πt − 0,4πx) (м). Осы толқынның: 1) амплитудасын (A); 2) тербеліс периодын (T); 3) толқын ұзындығын (λ); 4) таралу жылдамдығын (v) толық шешу жолымен табыңыз.',
+      promptRu: 'Задача 1 (4 балла). Уравнение бегущей волны: y = 0,08·sin(2πt − 0,4πx) (м). Найдите: 1) амплитуду (A); 2) период (T); 3) длину волны (λ); 4) скорость (v).',
+      correctAnswer: '', points: 4, manualReview: true,
+      explanationKk: '1) A = 0,08 м; 2) ω = 2π = 2π/T ⇒ T = 1 с; 3) k = 0,4π = 2π/λ ⇒ λ = 5 м; 4) v = λ/T = 5 м/с.',
+      explanationRu: '1) A = 0,08 м; 2) ω = 2π = 2π/T ⇒ T = 1 с; 3) k = 0,4π = 2π/λ ⇒ λ = 5 м; 4) v = λ/T = 5 м/с.',
+      placeholderKk: 'Формулаларды, ХБЖ мәндерін және шешу жолын жазыңыз...', placeholderRu: 'Запишите формулы, единицы СИ и решение...',
+    },
+    {
+      id: 'PHYS11-TJB-II-Q12', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'II', order: 12, type: 'open_explanation',
+      topicKk: 'В бөлімі. 2-есеп (Радиобайланыс)', topicRu: 'Раздел В. Задача 2 (Радиосвязь)',
+      promptKk: '2-есеп (4 балл). Радиоқабылдағыштың тербелмелі контуры индуктивтілігі L = 0,4 мГн катушкадан және сыйымдылығы C = 160 пФ конденсатордан тұрады. Қабылдағыш қандай толқын ұзындығындағы (λ) радиостанцияны қабылдай алады? (c = 3·10⁸ м/с, π ≈ 3,14).',
+      promptRu: 'Задача 2 (4 балла). Колебательный контур приёмника состоит из катушки L = 0,4 мГн и конденсатора C = 160 пФ. На какую длину волны (λ) настроен приёмник?',
+      correctAnswer: '', points: 4, manualReview: true,
+      explanationKk: 'L = 4·10⁻⁴ Гн, C = 1,6·10⁻¹⁰ Ф; √(LC) ≈ 2,53·10⁻⁷ с; λ = 2πc·√(LC) ≈ 476,7 м.',
+      explanationRu: 'L = 4·10⁻⁴ Гн, C = 1,6·10⁻¹⁰ Ф; √(LC) ≈ 2,53·10⁻⁷ с; λ = 2πc·√(LC) ≈ 476,7 м.',
+      placeholderKk: 'ХБЖ-ға келтіріп, Томсон формуласымен есептеңіз...', placeholderRu: 'Переведите в СИ и вычислите по формуле Томсона...',
+    },
+    {
+      id: 'PHYS11-TJB-II-Q13', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'II', order: 13, type: 'open_explanation',
+      topicKk: 'В бөлімі. 3-есеп (Интерференция)', topicRu: 'Раздел В. Задача 3 (Интерференция)',
+      promptKk: '3-есеп (4 балл). Толқын ұзындығы λ = 500 нм монохроматты жарық екі когерентті көзден шығып, экранның M нүктесінде кездеседі. Егер екі сәуленің жол айырымы Δd = 2,0 мкм болса, M нүктесінде максимум әлде минимум байқалатынын есептеп дәлелдеңіз.',
+      promptRu: 'Задача 3 (4 балла). Монохроматический свет λ = 500 нм сходится в точке M. При разности хода Δd = 2,0 мкм определите и докажите: максимум или минимум?',
+      correctAnswer: '', points: 4, manualReview: true,
+      explanationKk: 'Δd / (λ/2) = 2,0 / 0,25 = 8 (жұп сан) немесе Δd = 4λ ⇒ M нүктесінде максимум байқалады.',
+      explanationRu: 'Δd / (λ/2) = 2,0 / 0,25 = 8 (чётное) или Δd = 4λ ⇒ в точке M максимум.',
+      placeholderKk: 'Жол айырымының қатынасын есептеп, қорытынды жасаңыз...', placeholderRu: 'Вычислите отношение разности хода и сделайте вывод...',
+    },
+    {
+      id: 'PHYS11-TJB-II-Q14', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'II', order: 14, type: 'open_explanation',
+      topicKk: 'В бөлімі. 4-есеп (Дифракциялық тор)', topicRu: 'Раздел В. Задача 4 (Дифракционная решётка)',
+      promptKk: '4-есеп (4 балл). Периоды d = 1·10⁻⁵ м дифракциялық торға толқын ұзындығы λ = 600 нм жарық нормаль бағытта түседі. Тордан экранға дейінгі қашықтық L = 1,5 м. Орталық максимумнан бірінші ретті (k = 1) максимумға дейінгі қашықтықты (h) табыңыз (sinφ ≈ h/L).',
+      promptRu: 'Задача 4 (4 балла). На дифракционную решётку d = 1·10⁻⁵ м падает свет λ = 600 нм. Расстояние до экрана L = 1,5 м. Найдите h до 1-го максимума (k = 1).',
+      correctAnswer: '', points: 4, manualReview: true,
+      explanationKk: 'h = kλL / d = (1 · 600·10⁻⁹ · 1,5) / (1·10⁻⁵) = 0,09 м = 9 см.',
+      explanationRu: 'h = kλL / d = (1 · 600·10⁻⁹ · 1,5) / (1·10⁻⁵) = 0,09 м = 9 см.',
+      placeholderKk: 'Дифракциялық тор формуласын жазып, h мәнін табыңыз...', placeholderRu: 'Запишите формулу решётки и найдите h...',
+    },
+    {
+      id: 'PHYS11-TJB-II-Q15', subjectId: 'physics', grade: '11', assessmentType: 'TJB', variant: 'II', order: 15, type: 'open_explanation',
+      topicKk: 'В бөлімі. 5-есеп (Малюс заңы)', topicRu: 'Раздел В. Задача 5 (Закон Малюса)',
+      promptKk: '5-есеп (4 балл). Поляризатордан өткен жарықтың интенсивтілігі I₀ = 80 Вт/м². Поляризатор мен анализатордың өткізу жазықтықтарының арасындағы бұрыш α = 30° болса, анализатордан шыққан жарықтың интенсивтілігін (I) табыңыз (cos²30° = 0,75).',
+      promptRu: 'Задача 5 (4 балла). Интенсивность света после поляризатора I₀ = 80 Вт/м². Угол α = 30°. Найдите интенсивность (I) после анализатора (cos²30° = 0,75).',
+      correctAnswer: '', points: 4, manualReview: true,
+      explanationKk: 'I = I₀·cos²30° = 80 · 0,75 = 60 Вт/м².',
+      explanationRu: 'I = I₀·cos²30° = 80 · 0,75 = 60 Вт/м².',
+      placeholderKk: 'Малюс заңы формуласымен есептеңіз...', placeholderRu: 'Вычислите по закону Малюса...',
+    },
+  ];
+}
+
+function getDefaultPhysics11BjbQuestions_() {
+  return getDefaultPhysics11TjbVariant1Questions_().map(function (q) {
+    return mergeObjects_(q, {
+      id: q.id.replace('PHYS11-TJB-I-', 'PHYS11-BJB-I-'),
+      assessmentType: 'BJB',
+      variant: 'I',
+    });
+  });
 }
 
 // ======================= LOW-LEVEL SHEET UTILITIES =======================

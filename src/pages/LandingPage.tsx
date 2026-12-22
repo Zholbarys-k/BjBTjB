@@ -49,10 +49,13 @@ export function LandingPage({
   const tjbOpen = config ? config.tjbOpen : true;
   const bjbDuration = config?.bjbDurationMin ?? 40;
   const tjbDuration = config?.tjbDurationMin ?? 40;
-  const bjbCount = config?.bjbQuestionCount ?? 18;
-  const tjbCount = config?.tjbQuestionCount ?? 18;
-  const bjbMax = config?.bjbMaxScore ?? 30;
-  const tjbMax = config?.tjbMaxScore ?? 30;
+  const defaultGrade = currentSubject.id === 'physics' ? '11' : '10';
+  const bjbStat = config?.questionStats?.[`${currentSubject.id}|${defaultGrade}|BJB`];
+  const tjbStat = config?.questionStats?.[`${currentSubject.id}|${defaultGrade}|TJB`];
+  const bjbCount = bjbStat?.count ?? (currentSubject.id === 'physics' ? 15 : config?.bjbQuestionCount ?? 18);
+  const tjbCount = tjbStat?.count ?? (currentSubject.id === 'physics' ? 15 : config?.tjbQuestionCount ?? 18);
+  const bjbMax = bjbStat?.maxScore ?? config?.bjbMaxScore ?? 30;
+  const tjbMax = tjbStat?.maxScore ?? config?.tjbMaxScore ?? 30;
   const tjbLocked = config ? config.tjbAccessEnabled : true;
   const bjbLocked = config ? config.bjbAccessEnabled : false;
 
