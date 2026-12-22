@@ -20,6 +20,7 @@ interface LandingPageProps {
   config: PublicConfig | null;
   serverConfigured: boolean;
   serverConnected: boolean;
+  serverChecking?: boolean;
   onSelectAssessment: (type: AssessmentType) => void;
   onOpenApiSetup: () => void;
 }
@@ -28,6 +29,7 @@ export function LandingPage({
   config,
   serverConfigured,
   serverConnected,
+  serverChecking = false,
   onSelectAssessment,
   onOpenApiSetup,
 }: LandingPageProps) {
@@ -74,7 +76,7 @@ export function LandingPage({
           </motion.div>
         )}
 
-        {serverConfigured && !serverConnected && (
+        {serverConfigured && !serverChecking && !serverConnected && (
           <div className="mb-8 flex items-center gap-3 rounded-2xl border border-rose-400/35 bg-rose-500/15 p-4 text-sm text-rose-100 backdrop-blur-md">
             <AlertTriangle className="h-5 w-5 shrink-0 text-rose-300" />
             <span>{t('serverOffline')}</span>

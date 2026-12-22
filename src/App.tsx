@@ -30,6 +30,7 @@ export function App() {
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [serverConfigured, setServerConfigured] = useState<boolean>(isApiConfigured());
   const [serverConnected, setServerConnected] = useState<boolean>(false);
+  const [serverChecking, setServerChecking] = useState<boolean>(isApiConfigured());
   const [apiModalOpen, setApiModalOpen] = useState(false);
 
   // Active exam state
@@ -52,9 +53,11 @@ export function App() {
     setServerConfigured(configured);
     if (!configured) {
       setServerConnected(false);
+      setServerChecking(false);
       setConfig(null);
       return;
     }
+    setServerChecking(true);
     try {
       const res = await pingServer();
       if (res.ok && res.config) {
@@ -65,6 +68,8 @@ export function App() {
       }
     } catch {
       setServerConnected(false);
+    } finally {
+      setServerChecking(false);
     }
   }, []);
 
@@ -174,6 +179,7 @@ export function App() {
           config={config}
           serverConfigured={serverConfigured}
           serverConnected={serverConnected}
+          serverChecking={serverChecking}
           onSelectAssessment={handleSelectAssessment}
           onOpenApiSetup={() => setApiModalOpen(true)}
         />
