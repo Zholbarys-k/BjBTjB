@@ -9,12 +9,13 @@ import { ExamPage } from './pages/ExamPage';
 import { LandingPage } from './pages/LandingPage';
 import { StudentPortalPage } from './pages/StudentPortalPage';
 import { StudentRegisterPage } from './pages/StudentRegisterPage';
-import { isApiConfigured, logViolation, pingServer } from './services/api';
 import {
   clearExamSnapshot,
   getAdminToken,
   loadExamSnapshot,
+  setAdminToken as persistAdminToken,
 } from './services/storage';
+import { adminLogout, isApiConfigured, logViolation, pingServer } from './services/api';
 import type {
   ActiveAttempt,
   AnswerValue,
@@ -161,6 +162,21 @@ export function App() {
     else setView('admin_login');
   };
 
+  const handleGlobalLogout = () => {
+    if (view === 'admin_dashboard' && adminToken) {
+      const tok = adminToken;
+      persistAdminToken('');
+      setAdminToken('');
+      setView('landing');
+      void adminLogout(tok).catch(() => {});
+      return;
+    }
+    if (view === 'student_portal') {
+      setStudentPortalData(null);
+      setView('landing');
+    }
+  };
+
   const isDarkHeroView =
     view === 'landing' || view === 'access_code' || view === 'admin_login';
 
@@ -171,7 +187,12 @@ export function App() {
           dark={isDarkHeroView}
           onLogoClick={() => setView('landing')}
           onOpenAdmin={handleOpenAdmin}
-          showAdminButton={view !== 'admin_dashboard'}
+          showAdminButton={view !== 'admin_dashboard' && view !== 'student_portal'}
+          onLogout={
+            view === 'admin_dashboard' || view === 'student_portal'
+              ? handleGlobalLogout
+              : undefined
+          }
         />
       )}
 

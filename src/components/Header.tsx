@@ -1,4 +1,4 @@
-import { LogIn } from 'lucide-react';
+import { LogIn, LogOut } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { ThemeToggle } from './ThemeToggle';
@@ -9,6 +9,7 @@ interface HeaderProps {
   onLogoClick: () => void;
   onOpenAdmin: () => void;
   showAdminButton?: boolean;
+  onLogout?: () => void;
 }
 
 export function Header({
@@ -16,6 +17,7 @@ export function Header({
   onLogoClick,
   onOpenAdmin,
   showAdminButton = true,
+  onLogout,
 }: HeaderProps) {
   const { t } = useLanguage();
 
@@ -65,6 +67,17 @@ export function Header({
             >
               <LogIn className="h-4 w-4" />
               <span>{t('teacherLoginBtn')}</span>
+            </button>
+          )}
+
+          {onLogout && (
+            <button
+              type="button"
+              onClick={onLogout}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-bold text-rose-700 transition hover:bg-rose-500/20 dark:text-rose-300 cursor-pointer"
+            >
+              <LogOut className="h-4 w-4" />
+              <span>{t('adminLogoutBtn')}</span>
             </button>
           )}
 

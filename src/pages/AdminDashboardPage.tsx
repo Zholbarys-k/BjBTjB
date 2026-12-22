@@ -674,14 +674,13 @@ export function AdminDashboardPage({
     }
   };
 
-  const handleLogoutClick = async () => {
-    try {
-      await adminLogout(adminToken);
-    } catch {
-      // Ignore logout network errors
-    }
+  const handleLogoutClick = () => {
+    const tok = adminToken;
     setAdminToken('');
     onLogout();
+    if (tok) {
+      void adminLogout(tok).catch(() => {});
+    }
   };
 
   const visibleQuestions = useMemo(
