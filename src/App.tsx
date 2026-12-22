@@ -238,6 +238,7 @@ export function App() {
           initialTimes={initialTimes}
           initialIndex={initialIndex}
           initialViolationCount={initialViolationCount}
+          maxWarnings={config?.maxWarnings ?? 3}
           serverTimeOffsetMs={serverTimeOffsetMs}
           onFinish={(s) => {
             setSummary(s);

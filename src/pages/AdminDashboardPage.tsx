@@ -124,6 +124,7 @@ export function AdminDashboardPage({
     grade5Min: '87',
     grade4Min: '67',
     grade3Min: '40',
+    maxWarnings: '3',
     newTjbAccessCode: '',
     newBjbAccessCode: '',
     disableBjbCode: false,
@@ -194,6 +195,7 @@ export function AdminDashboardPage({
             grade5Min: String(res.settings.grade5Min),
             grade4Min: String(res.settings.grade4Min),
             grade3Min: String(res.settings.grade3Min),
+            maxWarnings: String(res.settings.maxWarnings ?? 3),
           }));
         }
       } catch (err) {
@@ -401,6 +403,7 @@ export function AdminDashboardPage({
         grade5Min: Math.min(100, Math.max(1, Number(settingsForm.grade5Min) || 87)),
         grade4Min: Math.min(100, Math.max(1, Number(settingsForm.grade4Min) || 67)),
         grade3Min: Math.min(100, Math.max(1, Number(settingsForm.grade3Min) || 40)),
+        maxWarnings: Math.min(10, Math.max(1, Number(settingsForm.maxWarnings) || 3)),
       };
       if (settingsForm.newTjbAccessCode.trim()) payload.newTjbAccessCode = settingsForm.newTjbAccessCode.trim();
       if (settingsForm.newBjbAccessCode.trim()) payload.newBjbAccessCode = settingsForm.newBjbAccessCode.trim();
@@ -1733,6 +1736,20 @@ export function AdminDashboardPage({
                         className="min-h-[44px] w-full rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-3 font-mono font-bold"
                       />
                     </div>
+                  </div>
+
+                  <div className="mt-4 max-w-sm">
+                    <label className="mb-1 block text-xs font-bold text-[var(--text-muted)]">
+                      {t('maxWarningsLabel')}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={10}
+                      value={settingsForm.maxWarnings}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, maxWarnings: e.target.value })}
+                      className="min-h-[44px] w-full rounded-xl border border-[var(--surface-border)] bg-[var(--surface-elevated)] px-3 font-mono font-bold"
+                    />
                   </div>
                 </div>
               )}

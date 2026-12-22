@@ -294,6 +294,7 @@ export const translations = {
     noMyWorks: 'Сіздің аты-жөніңіз бойынша орындалған тапсырмалар әлі табылмады.',
     teacherCodesTab: 'БЖБ / ТЖБ кодтары',
     viewTasksBtn: 'Тапсырмаларды көру',
+    maxWarningsLabel: 'Античитинг шегі (нешінші ретте тест аяқталады)',
   },
   ru: {
     brandSubtitle: 'Платформа онлайн-оценивания для школьников',
@@ -588,6 +589,7 @@ export const translations = {
     noMyWorks: 'По вашему ФИО и классу выполненные работы пока не найдены.',
     teacherCodesTab: 'Коды БЖБ / ТЖБ',
     viewTasksBtn: 'Смотреть задания',
+    maxWarningsLabel: 'Лимит нарушений античитинга (на какой раз завершать тест)',
   },
 } as const;
 

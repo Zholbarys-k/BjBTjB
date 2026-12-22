@@ -41,6 +41,7 @@ interface ExamPageProps {
   initialTimes: Record<string, number>;
   initialIndex: number;
   initialViolationCount: number;
+  maxWarnings?: number;
   serverTimeOffsetMs: number;
   onFinish: (summary: SubmissionSummary) => void;
 }
@@ -54,6 +55,7 @@ export function ExamPage({
   initialTimes,
   initialIndex,
   initialViolationCount,
+  maxWarnings = 3,
   serverTimeOffsetMs,
   onFinish,
 }: ExamPageProps) {
@@ -228,7 +230,7 @@ export function ExamPage({
         showAnswers: false,
       });
     },
-    [attempt, flushCurrentQuestionTime, onFinish, persistLocalSnapshot]
+    [attempt, flushCurrentQuestionTime, maxWarnings, onFinish, persistLocalSnapshot]
   );
 
   // Timer hook
@@ -251,7 +253,7 @@ export function ExamPage({
       setViolationCount(nextCount);
       persistLocalSnapshot(true, false);
 
-      const forceFinish = nextCount >= 2;
+      const forceFinish = nextCount >= maxWarnings;
       if (forceFinish) {
         isSubmittingRef.current = true;
         setSubmitting(true);
@@ -299,7 +301,7 @@ export function ExamPage({
         }
       }
     },
-    [attempt, flushCurrentQuestionTime, onFinish, persistLocalSnapshot]
+    [attempt, flushCurrentQuestionTime, maxWarnings, onFinish, persistLocalSnapshot]
   );
 
   // Unload / Reload beacon flush
@@ -478,7 +480,7 @@ export function ExamPage({
               {violationCount > 0 && (
                 <span className="inline-flex items-center gap-1 text-rose-600">
                   <ShieldAlert className="h-3.5 w-3.5" />
-                  {violationCount}/2
+                  {violationCount}/{maxWarnings}
                 </span>
               )}
             </div>
@@ -836,6 +838,9 @@ export function ExamPage({
       >
         <div className="space-y-4">
           <div className="rounded-2xl border border-rose-500/35 bg-rose-500/10 p-4 text-sm font-medium leading-relaxed text-rose-800 dark:text-rose-200">
+            <div className="mb-1.5 font-mono text-xs font-extrabold uppercase">
+              {violationCount} / {maxWarnings}
+            </div>
             {t('tabSwitchWarningDesc')}
           </div>
           <div className="flex justify-end">

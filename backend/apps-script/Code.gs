@@ -43,6 +43,7 @@ const DEFAULT_SETTINGS = {
   subjectRu: 'Информатика',
   tjbVariantCounter: '0',
   heartbeatTimeoutSec: '90',
+  maxWarnings: '3',
 };
 
 /**
@@ -389,6 +390,7 @@ function getPublicConfig_() {
     grade5Min: Number(s.grade5Min || 87),
     grade4Min: Number(s.grade4Min || 67),
     grade3Min: Number(s.grade3Min || 40),
+    maxWarnings: Math.max(1, Number(s.maxWarnings || 3)),
     platformTitle: s.platformTitle || 'БЖБ / ТЖБ ONLINE',
     subjectKk: s.subjectKk || 'Информатика',
     subjectRu: s.subjectRu || 'Информатика',
@@ -823,7 +825,9 @@ function handleLogViolation_(body) {
   const newViolationCount = Number(row.violationCount || 0) + 1;
   appendLog_(attemptId, row.fullName, row.className, row.assessmentType, row.variant, eventType, details, userAgent);
 
-  const shouldFinish = forceFinish || newViolationCount >= 2 || eventType === 'page_reload' || eventType === 'browser_reopen';
+  const s = getSettingsMap_();
+  const maxWarnings = Math.max(1, Number(s.maxWarnings || 3));
+  const shouldFinish = forceFinish || newViolationCount >= maxWarnings || eventType === 'page_reload' || eventType === 'browser_reopen';
 
   if (shouldFinish) {
     updateRowByIndex_(sheet, row._rowIndex, { violationCount: newViolationCount });
@@ -1552,7 +1556,7 @@ function handleAdminUpdateSettings_(body) {
   const teacherAllowedKeys = ['bjbOpen', 'tjbOpen', 'bjbDurationMin', 'tjbDurationMin'];
   const adminOnlyKeys = [
     'bjbAccessEnabled', 'tjbAccessEnabled', 'showScoreToStudent',
-    'showAnswersToStudent', 'grade5Min', 'grade4Min', 'grade3Min', 'platformTitle',
+    'showAnswersToStudent', 'grade5Min', 'grade4Min', 'grade3Min', 'platformTitle', 'maxWarnings',
   ];
 
   teacherAllowedKeys.forEach(function (k) {

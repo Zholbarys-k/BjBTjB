@@ -68,6 +68,7 @@ export interface PublicConfig {
   grade5Min: number;
   grade4Min: number;
   grade3Min: number;
+  maxWarnings?: number;
   platformTitle: string;
   subjectKk: string;
   subjectRu: string;
