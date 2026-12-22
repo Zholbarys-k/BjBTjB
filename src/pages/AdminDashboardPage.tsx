@@ -13,6 +13,7 @@ import {
   Save,
   Search,
   Settings,
+  Settings2,
   ShieldAlert,
   Trash2,
   Unlock,
@@ -54,12 +55,14 @@ interface AdminDashboardPageProps {
   adminToken: string;
   onLogout: () => void;
   onConfigUpdated: () => void;
+  onOpenApiSetup: () => void;
 }
 
 export function AdminDashboardPage({
   adminToken,
   onLogout,
   onConfigUpdated,
+  onOpenApiSetup,
 }: AdminDashboardPageProps) {
   const { lang, t } = useLanguage();
   const tableCaptionId = useId();
@@ -517,6 +520,15 @@ export function AdminDashboardPage({
           >
             <LogOut className="h-3.5 w-3.5" />
             {t('adminLogoutBtn')}
+          </button>
+          <button
+            type="button"
+            onClick={onOpenApiSetup}
+            title={t('apiConfigBtn')}
+            aria-label={t('apiConfigBtn')}
+            className="inline-flex h-[40px] w-[40px] items-center justify-center rounded-xl border border-[var(--surface-border)] bg-[var(--surface-card)] text-[var(--text-muted)] transition hover:border-indigo-400 hover:text-[var(--text-primary)] cursor-pointer"
+          >
+            <Settings2 className="h-4 w-4" />
           </button>
         </div>
       </div>

@@ -110,6 +110,17 @@ export function AdminLoginPage({ onSuccess, onBack, onOpenApiSetup }: AdminLogin
             {t('adminLoginBtn')}
           </button>
         </form>
+
+        <div className="mt-5 flex justify-end border-t border-white/10 pt-3">
+          <button
+            type="button"
+            onClick={onOpenApiSetup}
+            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-400 transition hover:bg-white/10 hover:text-white cursor-pointer"
+          >
+            <Settings2 className="h-3.5 w-3.5" />
+            {t('apiConfigBtn')}
+          </button>
+        </div>
       </motion.div>
     </div>
   );

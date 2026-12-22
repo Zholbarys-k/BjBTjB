@@ -165,10 +165,7 @@ export function App() {
       {view !== 'exam' && (
         <Header
           dark={isDarkHeroView}
-          serverConnected={serverConnected}
-          serverConfigured={serverConfigured}
           onLogoClick={() => setView('landing')}
-          onOpenApiSetup={() => setApiModalOpen(true)}
           onOpenAdmin={handleOpenAdmin}
           showAdminButton={view !== 'admin_dashboard'}
         />
@@ -243,6 +240,7 @@ export function App() {
             setView('landing');
           }}
           onConfigUpdated={() => void loadConfig()}
+          onOpenApiSetup={() => setApiModalOpen(true)}
         />
       )}
 

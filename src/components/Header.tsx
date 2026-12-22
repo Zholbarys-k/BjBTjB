@@ -1,4 +1,4 @@
-import { Settings2, ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { ThemeToggle } from './ThemeToggle';
@@ -6,20 +6,14 @@ import { useLanguage } from '../hooks/useLanguage';
 
 interface HeaderProps {
   dark?: boolean;
-  serverConnected: boolean;
-  serverConfigured: boolean;
   onLogoClick: () => void;
-  onOpenApiSetup: () => void;
   onOpenAdmin: () => void;
   showAdminButton?: boolean;
 }
 
 export function Header({
   dark = false,
-  serverConnected,
-  serverConfigured,
   onLogoClick,
-  onOpenApiSetup,
   onOpenAdmin,
   showAdminButton = true,
 }: HeaderProps) {
@@ -59,36 +53,6 @@ export function Header({
         </button>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onOpenApiSetup}
-            title={
-              !serverConfigured
-                ? t('serverNotConfiguredTitle')
-                : serverConnected
-                  ? t('serverOnline')
-                  : t('serverOffline')
-            }
-            className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition cursor-pointer ${
-              dark
-                ? 'border-white/20 bg-white/10 text-white hover:bg-white/15'
-                : 'border-[var(--surface-border)] bg-[var(--surface-elevated)] text-[var(--text-primary)] hover:border-indigo-400/60'
-            }`}
-          >
-            <span
-              className={`h-2 w-2 rounded-full ${
-                !serverConfigured
-                  ? 'bg-amber-400'
-                  : serverConnected
-                    ? 'bg-emerald-400'
-                    : 'bg-rose-400'
-              }`}
-              aria-hidden="true"
-            />
-            <Settings2 className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">{t('apiConfigBtn')}</span>
-          </button>
-
           {showAdminButton && (
             <button
               type="button"
