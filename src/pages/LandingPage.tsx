@@ -35,11 +35,11 @@ export function LandingPage({
 
   const bjbOpen = config ? config.bjbOpen : true;
   const tjbOpen = config ? config.tjbOpen : true;
-  const bjbDuration = config?.bjbDurationMin ?? 25;
+  const bjbDuration = config?.bjbDurationMin ?? 40;
   const tjbDuration = config?.tjbDurationMin ?? 40;
-  const bjbCount = config?.bjbQuestionCount ?? 6;
-  const tjbCount = config?.tjbQuestionCount ?? 10;
-  const bjbMax = config?.bjbMaxScore ?? 15;
+  const bjbCount = config?.bjbQuestionCount ?? 18;
+  const tjbCount = config?.tjbQuestionCount ?? 18;
+  const bjbMax = config?.bjbMaxScore ?? 30;
   const tjbMax = config?.tjbMaxScore ?? 30;
   const tjbLocked = config ? config.tjbAccessEnabled : true;
   const bjbLocked = config ? config.bjbAccessEnabled : false;

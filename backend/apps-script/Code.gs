@@ -26,15 +26,15 @@ const UNLOCK_TOKEN_MS = 30 * 60 * 1000; // 30 минут
 const DEFAULT_SETTINGS = {
   bjbOpen: 'true',
   tjbOpen: 'true',
-  bjbDurationMin: '25',
+  bjbDurationMin: '40',
   tjbDurationMin: '40',
   bjbAccessEnabled: 'false',
   tjbAccessEnabled: 'true',
   showScoreToStudent: 'true',
   showAnswersToStudent: 'false',
-  grade5Min: '85',
-  grade4Min: '65',
-  grade3Min: '40',
+  grade5Min: '87', // 26–30 / 30 (Жоғары)
+  grade4Min: '67', // 20–25 / 30 (Жақсы)
+  grade3Min: '40', // 12–19 / 30 (Қанағаттанарлық)
   platformTitle: 'БЖБ / ТЖБ ONLINE',
   subjectKk: 'Информатика',
   subjectRu: 'Информатика',
@@ -163,6 +163,23 @@ function setBjbAccessCode(newCode) {
   props.setProperty('BJB_ACCESS_HASH', hashSecret_(cleaned));
   setSetting_('bjbAccessEnabled', 'true');
   Logger.log('БЖБ кіру коды сәтті жаңартылды.');
+}
+
+/**
+ * 10-сынып (10class.docx) жаңа тапсырмалар базасын Google Sheets ішіне қайта толтыру.
+ */
+function resetQuestionsToDefault() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.QUESTIONS);
+  if (sheet.getLastRow() > 1) {
+    sheet.deleteRows(2, sheet.getLastRow() - 1);
+  }
+  seedDefaultQuestions_();
+  setSetting_('bjbDurationMin', '40');
+  setSetting_('tjbDurationMin', '40');
+  setSetting_('grade5Min', '87');
+  setSetting_('grade4Min', '67');
+  setSetting_('grade3Min', '40');
+  Logger.log('10-сынып тапсырмалар базасы (БЖБ + ТЖБ I/II нұсқа, 30 балл) сәтті жаңартылды!');
 }
 
 // ======================= HTTP ENTRY POINTS =======================
@@ -297,14 +314,14 @@ function getPublicConfig_() {
   return {
     bjbOpen: s.bjbOpen !== 'false',
     tjbOpen: s.tjbOpen !== 'false',
-    bjbDurationMin: Number(s.bjbDurationMin || 25),
+    bjbDurationMin: Number(s.bjbDurationMin || 40),
     tjbDurationMin: Number(s.tjbDurationMin || 40),
     bjbAccessEnabled: s.bjbAccessEnabled === 'true' && Boolean(props.getProperty('BJB_ACCESS_HASH')),
     tjbAccessEnabled: s.tjbAccessEnabled !== 'false' && Boolean(props.getProperty('TJB_ACCESS_HASH')),
     showScoreToStudent: s.showScoreToStudent !== 'false',
     showAnswersToStudent: s.showAnswersToStudent === 'true',
-    grade5Min: Number(s.grade5Min || 85),
-    grade4Min: Number(s.grade4Min || 65),
+    grade5Min: Number(s.grade5Min || 87),
+    grade4Min: Number(s.grade4Min || 67),
     grade3Min: Number(s.grade3Min || 40),
     platformTitle: s.platformTitle || 'БЖБ / ТЖБ ONLINE',
     subjectKk: s.subjectKk || 'Информатика',
@@ -873,7 +890,13 @@ function gradeObjectiveQuestion_(q, ans) {
 
   if (q.type === 'short_text' || q.type === 'code_output') {
     const clean = function (v) {
-      return String(v || '').trim().toLowerCase().replace(/\s+/g, ' ').replace(/['"`]/g, '');
+      return String(v || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[\[\]()'"`]/g, '')
+        .replace(/[,;]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
     };
     const studentClean = clean(ans);
     if (!studentClean) return 0;
@@ -1372,283 +1395,522 @@ function seedDefaultQuestions_() {
 }
 
 function getDefaultQuestionsBank_() {
+  const bjb = getDefaultBjbQuestions_();
+  const tjb1 = getDefaultTjbVariant1Questions_();
+  const tjb2 = getDefaultTjbVariant2Questions_();
+  return bjb.concat(tjb1, tjb2);
+}
+
+/**
+ * 10-сынып БЖБ — C:\Users\Dell\Desktop\10class\10class.docx негізінде 1-ге 1 жасалған.
+ * Құрылымы: 1-бөлім тест (8 балл) + 2-бөлім қысқа жауап (4 балл) +
+ * 3-бөлім код талдау (6 балл) + 4-бөлім Python практика (12 балл) = 30 балл, 40 минут.
+ */
+function getDefaultBjbQuestions_() {
   return [
-    // ==================== БЖБ (6 тапсырма = 15 балл) ====================
+    // --- 1-бөлім. Тест тапсырмалары (8 x 1 = 8 балл) ---
     {
       id: 'BJB-I-Q1', assessmentType: 'BJB', variant: 'I', order: 1, type: 'single',
-      topicKk: 'Рекурсия', topicRu: 'Рекурсия',
-      promptKk: 'Рекурсивті функцияның шексіз қайталанбауын қамтамасыз ететін міндетті шарт қалай аталады?',
-      promptRu: 'Как называется обязательное условие, предотвращающее бесконечный вызов рекурсивной функции?',
-      optionsKk: ['Базалық жағдай (Base case)', 'Цикл санағышы', 'Глобалды айнымалы', 'Сұрыптау кілті'],
-      optionsRu: ['Базовый случай (Base case)', 'Счётчик цикла', 'Глобальная переменная', 'Ключ сортировки'],
-      correctAnswer: 0, points: 2, manualReview: false,
-      explanationKk: 'Базалық жағдай рекурсияны тоқтату нүктесі болып табылады.',
-      explanationRu: 'Базовый случай определяет условие остановки рекурсии.',
+      topicKk: '1-бөлім. Рекурсия', topicRu: 'Раздел 1. Рекурсия',
+      promptKk: '1. Рекурсия дегеніміз не?',
+      promptRu: '1. Что такое рекурсия?',
+      optionsKk: [
+        'Бір команданы шартсыз қайталау',
+        'Функцияның өзін-өзі шақыруы',
+        'Тізімді өсу ретімен орналастыру',
+        'Айнымалыны экранға шығару',
+      ],
+      optionsRu: [
+        'Безусловное повторение одной команды',
+        'Вызов функцией самой себя',
+        'Упорядочивание списка по возрастанию',
+        'Вывод переменной на экран',
+      ],
+      correctAnswer: 1, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: B — Функцияның өзін-өзі шақыруы.',
+      explanationRu: 'Правильный ответ: B — Вызов функцией самой себя.',
     },
     {
       id: 'BJB-I-Q2', assessmentType: 'BJB', variant: 'I', order: 2, type: 'single',
-      topicKk: 'Сұрыптау алгоритмдері', topicRu: 'Алгоритмы сортировки',
-      promptKk: 'Көршілес элементтерді салыстырып, орындарын ауыстыратын сұрыптау алгоритмі қайсы?',
-      promptRu: 'Какой алгоритм сортировки последовательно сравнивает и меняет местами соседние элементы?',
-      optionsKk: ['Көпіршікті сұрыптау (Bubble sort)', 'Екілік іздеу', 'Графта іздеу (DFS)', 'Хэш-кесте'],
-      optionsRu: ['Пузырьковая сортировка (Bubble sort)', 'Бинарный поиск', 'Поиск в глубину (DFS)', 'Хэш-таблица'],
-      correctAnswer: 0, points: 2, manualReview: false,
-      explanationKk: 'Көпіршікті сұрыптау әр өтуде көршілес жұптарды салыстырады.',
-      explanationRu: 'Пузырьковая сортировка на каждом проходе сравнивает соседние пары.',
-    },
-    {
-      id: 'BJB-I-Q3', assessmentType: 'BJB', variant: 'I', order: 3, type: 'multiple',
-      topicKk: 'Python', topicRu: 'Язык Python',
-      promptKk: 'Python тіліндегі тізімді (list) сұрыптауға қатысты ДҰРЫС тұжырымдарды белгілеңіз:',
-      promptRu: 'Выберите ВЕРНЫЕ утверждения о сортировке списков (list) в Python:',
+      topicKk: '1-бөлім. Рекурсия', topicRu: 'Раздел 1. Рекурсия',
+      promptKk: '2. Рекурсивті функциядағы базалық жағдайдың (тоқтау шартының) негізгі қызметі қандай?',
+      promptRu: '2. Какова основная функция базового случая (условия остановки) в рекурсивной функции?',
       optionsKk: [
-        'arr.sort() тізімнің өзін сол орнында сұрыптайды',
-        'sorted(arr) жаңа сұрыпталған тізім қайтарады',
-        'reverse=True параметрі кему ретімен сұрыптайды',
-        'sort() тек жолдарды сұрыптай алады',
+        'Бағдарламаны жылдамдату',
+        'Функцияны шексіз шақыру',
+        'Рекурсияны тоқтату',
+        'Тізімді сұрыптау',
       ],
       optionsRu: [
-        'arr.sort() сортирует сам список на месте',
-        'sorted(arr) возвращает новый отсортированный список',
-        'Параметр reverse=True сортирует по убыванию',
-        'sort() умеет сортировать только строки',
+        'Ускорить выполнение программы',
+        'Бесконечно вызывать функцию',
+        'Остановить рекурсию',
+        'Отсортировать список',
       ],
-      correctAnswer: [0, 1, 2], points: 3, manualReview: false,
-      explanationKk: 'sort() орнында өзгертеді, sorted() жаңа тізім береді, reverse=True кему ретімен сұрыптайды.',
-      explanationRu: 'sort() изменяет список на месте, sorted() возвращает новый, reverse=True задаёт убывание.',
+      correctAnswer: 2, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: C — Рекурсияны тоқтату.',
+      explanationRu: 'Правильный ответ: C — Остановить рекурсию.',
     },
     {
-      id: 'BJB-I-Q4', assessmentType: 'BJB', variant: 'I', order: 4, type: 'code_output',
-      topicKk: 'Рекурсия / Python', topicRu: 'Рекурсия / Python',
-      promptKk: 'Төмендегі Python кодының экранға шығаратын нәтижесін жазыңыз (тек сан):',
-      promptRu: 'Запишите результат, который выведет на экран следующий код Python (только число):',
-      codeSnippet: 'def f(n):\n    if n <= 1:\n        return 1\n    return n + f(n - 1)\n\nprint(f(4))',
-      correctAnswer: ['10'], points: 2, manualReview: false,
-      explanationKk: 'f(4) = 4 + 3 + 2 + 1 = 10.',
-      explanationRu: 'f(4) = 4 + 3 + 2 + 1 = 10.',
+      id: 'BJB-I-Q3', assessmentType: 'BJB', variant: 'I', order: 3, type: 'single',
+      topicKk: '1-бөлім. Python / Рекурсия', topicRu: 'Раздел 1. Python / Рекурсия',
+      promptKk: '3. Төмендегі кодтың нәтижесі қандай?',
+      promptRu: '3. Каков результат выполнения следующего кода?',
+      codeSnippet: 'def f(n):\n    if n == 0:\n        return 0\n    return n + f(n - 1)\n\nprint(f(3))',
+      optionsKk: ['3', '6', '9', '12'],
+      optionsRu: ['3', '6', '9', '12'],
+      correctAnswer: 1, points: 1, manualReview: false,
+      explanationKk: 'f(3) = 3 + f(2) = 3 + 2 + f(1) = 3 + 2 + 1 + f(0) = 6.',
+      explanationRu: 'f(3) = 3 + f(2) = 3 + 2 + f(1) = 3 + 2 + 1 + f(0) = 6.',
+    },
+    {
+      id: 'BJB-I-Q4', assessmentType: 'BJB', variant: 'I', order: 4, type: 'single',
+      topicKk: '1-бөлім. Сұрыптау алгоритмдері', topicRu: 'Раздел 1. Алгоритмы сортировки',
+      promptKk: '4. Көпіршік (Bubble sort) сұрыптауында қандай әрекет орындалады?',
+      promptRu: '4. Какое действие выполняется в пузырьковой сортировке (Bubble sort)?',
+      optionsKk: [
+        'Көршілес элементтер салыстырылып, қажет болса орын ауыстырады',
+        'Ең кіші элемент бірден соңына жіберіледі',
+        'Элементтер кездейсоқ ауысады',
+        'Тізім тек бір рет оқылады',
+      ],
+      optionsRu: [
+        'Сравниваются соседние элементы и при необходимости меняются местами',
+        'Наименьший элемент сразу отправляется в конец',
+        'Элементы переставляются случайным образом',
+        'Список считывается только один раз',
+      ],
+      correctAnswer: 0, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: A — көршілес элементтер салыстырылып, қажет болса орындары ауысады.',
+      explanationRu: 'Правильный ответ: A — соседние элементы сравниваются и при необходимости меняются местами.',
+    },
+    {
+      id: 'BJB-I-Q5', assessmentType: 'BJB', variant: 'I', order: 5, type: 'single',
+      topicKk: '1-бөлім. Сұрыптау алгоритмдері', topicRu: 'Раздел 1. Алгоритмы сортировки',
+      promptKk: '5. Таңдау арқылы сұрыптау (Selection sort) алгоритмінің негізгі қадамы қандай?',
+      promptRu: '5. Каков основной шаг алгоритма сортировки выбором (Selection sort)?',
+      optionsKk: [
+        'Көршілес элементтерді ғана ауыстыру',
+        'Әр қадамда реттелмеген бөліктен ең кіші элементті таңдау',
+        'Тізімді екіге бөліп, біріктіру',
+        'Элементтерді кері ретпен шығару',
+      ],
+      optionsRu: [
+        'Менять местами только соседние элементы',
+        'На каждом шаге выбирать минимальный элемент из неотсортированной части',
+        'Делить список пополам и объединять части',
+        'Выводить элементы в обратном порядке',
+      ],
+      correctAnswer: 1, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: B — реттелмеген бөліктен ең кіші элемент таңдалады.',
+      explanationRu: 'Правильный ответ: B — выбирается наименьший элемент из неотсортированной части.',
+    },
+    {
+      id: 'BJB-I-Q6', assessmentType: 'BJB', variant: 'I', order: 6, type: 'single',
+      topicKk: '1-бөлім. Сұрыптау', topicRu: 'Раздел 1. Сортировка',
+      promptKk: '6. [7, 2, 5, 1] тізімін өсу ретімен сұрыптағандағы нәтиже қайсы?',
+      promptRu: '6. Каков результат сортировки списка [7, 2, 5, 1] по возрастанию?',
+      optionsKk: ['[7, 5, 2, 1]', '[1, 2, 5, 7]', '[2, 1, 5, 7]', '[1, 5, 2, 7]'],
+      optionsRu: ['[7, 5, 2, 1]', '[1, 2, 5, 7]', '[2, 1, 5, 7]', '[1, 5, 2, 7]'],
+      correctAnswer: 1, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: B — [1, 2, 5, 7].',
+      explanationRu: 'Правильный ответ: B — [1, 2, 5, 7].',
+    },
+    {
+      id: 'BJB-I-Q7', assessmentType: 'BJB', variant: 'I', order: 7, type: 'single',
+      topicKk: '1-бөлім. Python', topicRu: 'Раздел 1. Python',
+      promptKk: '7. Python тіліндегі sorted(a) функциясы не қайтарады?',
+      promptRu: '7. Что возвращает функция sorted(a) в Python?',
+      optionsKk: [
+        'Сұрыпталған жаңа тізім',
+        'Бастапқы тізімнің ұзындығын',
+        'Ең үлкен элементті',
+        'Әрқашан None мәнін',
+      ],
+      optionsRu: [
+        'Новый отсортированный список',
+        'Длину исходного списка',
+        'Наибольший элемент',
+        'Всегда значение None',
+      ],
+      correctAnswer: 0, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: A — sorted(a) жаңа сұрыпталған тізім қайтарады.',
+      explanationRu: 'Правильный ответ: A — sorted(a) возвращает новый отсортированный список.',
+    },
+    {
+      id: 'BJB-I-Q8', assessmentType: 'BJB', variant: 'I', order: 8, type: 'single',
+      topicKk: '1-бөлім. Python', topicRu: 'Раздел 1. Python',
+      promptKk: '8. Python тіліндегі a.sort() әдісі не істейді?',
+      promptRu: '8. Что делает метод a.sort() в Python?',
+      optionsKk: [
+        'Жаңа тізім жасайды, бастапқысына тимейді',
+        'Бастапқы тізімді орнында сұрыптайды',
+        'Тізім элементтерін жояды',
+        'Тізімді мәтінге айналдырады',
+      ],
+      optionsRu: [
+        'Создаёт новый список, не меняя исходный',
+        'Сортирует исходный список на месте',
+        'Удаляет элементы списка',
+        'Преобразует список в строку',
+      ],
+      correctAnswer: 1, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: B — бастапқы тізімді орнында сұрыптайды.',
+      explanationRu: 'Правильный ответ: B — сортирует исходный список на месте.',
+    },
+
+    // --- 2-бөлім. Қысқаша жауап беріңіз (4 x 1 = 4 балл) ---
+    {
+      id: 'BJB-I-Q9', assessmentType: 'BJB', variant: 'I', order: 9, type: 'open_explanation',
+      topicKk: '2-бөлім. Қысқаша жауап', topicRu: 'Раздел 2. Краткий ответ',
+      promptKk: '9. Рекурсивті функция дегеніміз не? Өз сөзіңізбен жазыңыз.',
+      promptRu: '9. Что такое рекурсивная функция? Напишите своими словами.',
+      correctAnswer: '', points: 1, manualReview: true,
+      explanationKk: 'Үлгі жауап: Функцияның өз денесінен өзін қайта шақыруы.',
+      explanationRu: 'Пример ответа: Функция, которая вызывает саму себя из собственного тела.',
+      placeholderKk: 'Жауабыңызды қысқаша жазыңыз...', placeholderRu: 'Напишите краткий ответ...',
+    },
+    {
+      id: 'BJB-I-Q10', assessmentType: 'BJB', variant: 'I', order: 10, type: 'open_explanation',
+      topicKk: '2-бөлім. Қысқаша жауап', topicRu: 'Раздел 2. Краткий ответ',
+      promptKk: '10. Рекурсивті функцияда тоқтау шарты көрсетілмесе, қандай мәселе туындауы мүмкін?',
+      promptRu: '10. Какая проблема может возникнуть, если в рекурсивной функции не указано условие остановки?',
+      correctAnswer: '', points: 1, manualReview: true,
+      explanationKk: 'Үлгі жауап: Шексіз рекурсия туындап, шақырулар стегі толып, RecursionError қатесі пайда болуы мүмкін.',
+      explanationRu: 'Пример ответа: Возникает бесконечная рекурсия, переполняется стек вызовов (RecursionError).',
+      placeholderKk: 'Жауабыңызды қысқаша жазыңыз...', placeholderRu: 'Напишите краткий ответ...',
+    },
+    {
+      id: 'BJB-I-Q11', assessmentType: 'BJB', variant: 'I', order: 11, type: 'open_explanation',
+      topicKk: '2-бөлім. Қысқаша жауап', topicRu: 'Раздел 2. Краткий ответ',
+      promptKk: '11. Сұрыптау алгоритмінің мақсаты қандай?',
+      promptRu: '11. Какова цель алгоритма сортировки?',
+      correctAnswer: '', points: 1, manualReview: true,
+      explanationKk: 'Үлгі жауап: Элементтерді белгілі бір ретпен (өсу немесе кему ретімен) орналастыру.',
+      explanationRu: 'Пример ответа: Упорядочить элементы в определённом порядке (по возрастанию или убыванию).',
+      placeholderKk: 'Жауабыңызды қысқаша жазыңыз...', placeholderRu: 'Напишите краткий ответ...',
+    },
+    {
+      id: 'BJB-I-Q12', assessmentType: 'BJB', variant: 'I', order: 12, type: 'open_explanation',
+      topicKk: '2-бөлім. Қысқаша жауап', topicRu: 'Раздел 2. Краткий ответ',
+      promptKk: '12. sorted(a) пен a.sort() командаларының бір айырмашылығын жазыңыз.',
+      promptRu: '12. Укажите одно отличие между командами sorted(a) и a.sort().',
+      correctAnswer: '', points: 1, manualReview: true,
+      explanationKk: 'Үлгі жауап: sorted(a) жаңа сұрыпталған тізім қайтарады; a.sort() бастапқы тізімді орнында өзгертеді.',
+      explanationRu: 'Пример ответа: sorted(a) возвращает новый отсортированный список; a.sort() изменяет исходный список на месте.',
+      placeholderKk: 'Айырмашылығын жазыңыз...', placeholderRu: 'Опишите отличие...',
+    },
+
+    // --- 3-бөлім. Кодты талдау (3 + 3 = 6 балл) ---
+    {
+      id: 'BJB-I-Q13A', assessmentType: 'BJB', variant: 'I', order: 13, type: 'code_output',
+      topicKk: '3-бөлім. Кодты талдау (13а)', topicRu: 'Раздел 3. Анализ кода (13а)',
+      promptKk: '13-тапсырма (а). Берілген код орындалғанда экранға шығатын нәтижені жазыңыз (тек сан):',
+      promptRu: 'Задание 13 (а). Запишите результат, который выведет на экран следующий код (только число):',
+      codeSnippet: 'def total(n):\n    if n == 0:\n        return 0\n    return n + total(n - 1)\n\nprint(total(4))',
+      correctAnswer: ['10'], points: 1, manualReview: false,
+      explanationKk: 'total(4) = 4 + 3 + 2 + 1 + 0 = 10.',
+      explanationRu: 'total(4) = 4 + 3 + 2 + 1 + 0 = 10.',
       placeholderKk: 'Мысалы: 10', placeholderRu: 'Например: 10',
     },
     {
-      id: 'BJB-I-Q5', assessmentType: 'BJB', variant: 'I', order: 5, type: 'open_explanation',
-      topicKk: 'Алгоритмдер', topicRu: 'Алгоритмы',
-      promptKk: 'Рекурсия мен цикл (for/while) арасындағы негізгі айырмашылықты және қай жағдайда рекурсия тиімді екенін қысқаша түсіндіріңіз.',
-      promptRu: 'Кратко объясните основное различие между рекурсией и циклом (for/while) и в каких случаях рекурсия удобнее.',
-      correctAnswer: '', points: 3, manualReview: true,
-      placeholderKk: 'Түсіндірмеңізді осында жазыңыз...', placeholderRu: 'Напишите ваше объяснение здесь...',
+      id: 'BJB-I-Q13B', assessmentType: 'BJB', variant: 'I', order: 14, type: 'open_explanation',
+      topicKk: '3-бөлім. Кодты талдау (13ә)', topicRu: 'Раздел 3. Анализ кода (13ә)',
+      promptKk: '13-тапсырма (ә). total(4) функциясы total(0) шақыруына дейін қандай мәндермен шақырылады?',
+      promptRu: 'Задание 13 (б). С какими значениями вызывается функция total(4) до вызова total(0)?',
+      codeSnippet: 'def total(n):\n    if n == 0:\n        return 0\n    return n + total(n - 1)\n\nprint(total(4))',
+      correctAnswer: '', points: 1, manualReview: true,
+      explanationKk: 'Үлгі жауап: total(4), total(3), total(2), total(1), total(0).',
+      explanationRu: 'Пример ответа: total(4), total(3), total(2), total(1), total(0).',
+      placeholderKk: 'Мысалы: total(4), total(3), ...', placeholderRu: 'Например: total(4), total(3), ...',
     },
     {
-      id: 'BJB-I-Q6', assessmentType: 'BJB', variant: 'I', order: 6, type: 'code_write',
-      topicKk: 'Python практика', topicRu: 'Практика Python',
-      promptKk: 'Берілген оң бүтін n санының факториалын (n!) рекурсия арқылы есептейтін factorial(n) функциясын Python тілінде жазыңыз.',
-      promptRu: 'Напишите на Python рекурсивную функцию factorial(n) для вычисления факториала целого неотрицательного числа n.',
-      correctAnswer: '', points: 3, manualReview: true,
-      placeholderKk: 'def factorial(n):\n    ...', placeholderRu: 'def factorial(n):\n    ...',
+      id: 'BJB-I-Q13C', assessmentType: 'BJB', variant: 'I', order: 15, type: 'open_explanation',
+      topicKk: '3-бөлім. Кодты талдау (13б)', topicRu: 'Раздел 3. Анализ кода (13б)',
+      promptKk: '13-тапсырма (б). Бұл функцияның тоқтау шарты (базалық жағдайы) қай жолда берілген?',
+      promptRu: 'Задание 13 (в). В какой строке указано условие остановки (базовый случай) этой функции?',
+      codeSnippet: 'def total(n):\n    if n == 0:\n        return 0\n    return n + total(n - 1)\n\nprint(total(4))',
+      correctAnswer: '', points: 1, manualReview: true,
+      explanationKk: 'Үлгі жауап: if n == 0: return 0 жолы (2–3 жолдар).',
+      explanationRu: 'Пример ответа: строка if n == 0: return 0 (строки 2–3).',
+      placeholderKk: 'Жолды немесе шартты жазыңыз...', placeholderRu: 'Укажите строку или условие...',
+    },
+    {
+      id: 'BJB-I-Q14', assessmentType: 'BJB', variant: 'I', order: 16, type: 'code_output',
+      topicKk: '3-бөлім. Көпіршік сұрыптау', topicRu: 'Раздел 3. Пузырьковая сортировка',
+      promptKk: '14-тапсырма. Берілген тізімге өсу ретімен көпіршік сұрыптаудың БІР толық өтімін орындаңыз. Бір өтімде тізімнің басынан соңына дейін көршілес элементтер салыстырылады. Бір өтімнен кейінгі тізім қандай болады?',
+      promptRu: 'Задание 14. Выполните ОДИН полный проход пузырьковой сортировки по возрастанию. Каким станет список после одного прохода?',
+      codeSnippet: 'a = [5, 2, 4, 1]\n# Бір толық өтімнен кейінгі тізім қандай болады?',
+      correctAnswer: ['[2, 4, 1, 5]'], points: 3, manualReview: false,
+      explanationKk: '5 пен 2 → [2, 5, 4, 1]; 5 пен 4 → [2, 4, 5, 1]; 5 пен 1 → [2, 4, 1, 5].',
+      explanationRu: '5 и 2 → [2, 5, 4, 1]; 5 и 4 → [2, 4, 5, 1]; 5 и 1 → [2, 4, 1, 5].',
+      placeholderKk: 'Мысалы: [2, 4, 1, 5]', placeholderRu: 'Например: [2, 4, 1, 5]',
     },
 
-    // ==================== ТЖБ — I НҰСҚА (10 тапсырма = 30 балл) ====================
+    // --- 4-бөлім. Практикалық программалау есептері (5 + 7 = 12 балл) ---
     {
-      id: 'TJB-I-Q1', assessmentType: 'TJB', variant: 'I', order: 1, type: 'single',
-      topicKk: 'Рекурсия', topicRu: 'Рекурсия',
-      promptKk: 'Егер рекурсивті функцияда базалық жағдай (Base case) көрсетілмесе, Python тілінде қандай қате туындайды?',
-      promptRu: 'Какая ошибка возникает в Python, если в рекурсивной функции отсутствует базовый случай?',
-      optionsKk: ['RecursionError', 'ZeroDivisionError', 'KeyError', 'SyntaxError'],
-      optionsRu: ['RecursionError', 'ZeroDivisionError', 'KeyError', 'SyntaxError'],
-      correctAnswer: 0, points: 2, manualReview: false,
-      explanationKk: 'Шақыру стегі толып кеткенде Python RecursionError қатесін береді.',
-      explanationRu: 'При переполнении стека вызовов Python выбрасывает RecursionError.',
+      id: 'BJB-I-Q15', assessmentType: 'BJB', variant: 'I', order: 17, type: 'code_write',
+      topicKk: '4-бөлім. Рекурсия (Python)', topicRu: 'Раздел 4. Рекурсия (Python)',
+      promptKk: '15-тапсырма. n натурал саны берілген. 1-ден n-ге дейінгі бүтін сандардың қосындысын рекурсивті функция арқылы есептейтін Python бағдарламасын жазыңыз. Бағдарламада функцияның тоқтау шарты міндетті түрде болуы керек. Мысалы: n = 5 → 15.',
+      promptRu: 'Задание 15. Дано натуральное число n. Напишите программу на Python, которая вычисляет сумму целых чисел от 1 до n с помощью рекурсивной функции. Обязательно укажите условие остановки. Пример: n = 5 → 15.',
+      correctAnswer: '', points: 5, manualReview: true,
+      explanationKk: 'Үлгі шешім:\ndef sum_n(n):\n    if n == 0:\n        return 0\n    return n + sum_n(n - 1)\nn = int(input("n = "))\nprint(sum_n(n))',
+      explanationRu: 'Пример решения:\ndef sum_n(n):\n    if n == 0:\n        return 0\n    return n + sum_n(n - 1)\nn = int(input("n = "))\nprint(sum_n(n))',
+      placeholderKk: 'def sum_n(n):\n    if n == 0:\n        return 0\n    ...', placeholderRu: 'def sum_n(n):\n    if n == 0:\n        return 0\n    ...',
     },
     {
-      id: 'TJB-I-Q2', assessmentType: 'TJB', variant: 'I', order: 2, type: 'single',
-      topicKk: 'Сұрыптау алгоритмдері', topicRu: 'Алгоритмы сортировки',
-      promptKk: '[7, 2, 5, 1] тізімін өсу ретімен көпіршікті сұрыптау (Bubble sort) арқылы БІРІНШІ толық өткеннен кейін тізім қандай күйде болады?',
-      promptRu: 'Каким станет список [7, 2, 5, 1] после ПЕРВОГО полного прохода пузырьковой сортировки по возрастанию?',
-      optionsKk: ['[2, 5, 1, 7]', '[1, 2, 5, 7]', '[2, 1, 5, 7]', '[7, 5, 2, 1]'],
-      optionsRu: ['[2, 5, 1, 7]', '[1, 2, 5, 7]', '[2, 1, 5, 7]', '[7, 5, 2, 1]'],
-      correctAnswer: 0, points: 2, manualReview: false,
-      explanationKk: 'Бірінші өтуде ең үлкен элемент 7 соңына жылжиды: (7,2)->(2,7), (7,5)->(5,7), (7,1)->(1,7).',
-      explanationRu: 'За первый проход максимум 7 перемещается в конец: [2, 5, 1, 7].',
+      id: 'BJB-I-Q16', assessmentType: 'BJB', variant: 'I', order: 18, type: 'code_write',
+      topicKk: '4-бөлім. Сұрыптау (Python)', topicRu: 'Раздел 4. Сортировка (Python)',
+      promptKk: '16-тапсырма. Берілген [8, 3, 6, 1, 5] тізімін көпіршік сұрыптау (Bubble sort) алгоритмі арқылы өсу ретімен орналастырыңыз. Дайын sort() немесе sorted() әдістерін қолдануға болмайды. Бағдарлама соңында сұрыпталған тізімді экранға шығарыңыз.',
+      promptRu: 'Задание 16. Отсортируйте список [8, 3, 6, 1, 5] по возрастанию с помощью пузырьковой сортировки (Bubble sort). Нельзя использовать встроенные sort() или sorted(). Выведите отсортированный список на экран.',
+      correctAnswer: '', points: 7, manualReview: true,
+      explanationKk: 'Үлгі шешім:\na = [8, 3, 6, 1, 5]\nn = len(a)\nfor i in range(n - 1):\n    for j in range(n - 1 - i):\n        if a[j] > a[j + 1]:\n            a[j], a[j + 1] = a[j + 1], a[j]\nprint(a)  # [1, 3, 5, 6, 8]',
+      explanationRu: 'Пример решения:\na = [8, 3, 6, 1, 5]\nn = len(a)\nfor i in range(n - 1):\n    for j in range(n - 1 - i):\n        if a[j] > a[j + 1]:\n            a[j], a[j + 1] = a[j + 1], a[j]\nprint(a)  # [1, 3, 5, 6, 8]',
+      placeholderKk: 'a = [8, 3, 6, 1, 5]\nn = len(a)\n...', placeholderRu: 'a = [8, 3, 6, 1, 5]\nn = len(a)\n...',
     },
-    {
-      id: 'TJB-I-Q3', assessmentType: 'TJB', variant: 'I', order: 3, type: 'multiple',
-      topicKk: 'Сұрыптау алгоритмдері', topicRu: 'Алгоритмы сортировки',
-      promptKk: 'Қай сұрыптау алгоритмдерінің орташа уақыттық күрделілігі O(n log n) болып табылады? (Бірнеше жауап)',
-      promptRu: 'Какие алгоритмы сортировки имеют среднюю временную сложность O(n log n)? (Несколько ответов)',
-      optionsKk: ['Біріктіру арқылы сұрыптау (Merge Sort)', 'Жылдам сұрыптау (Quick Sort)', 'Көпіршікті сұрыптау (Bubble Sort)', 'Таңдау арқылы сұрыптау (Selection Sort)'],
-      optionsRu: ['Сортировка слиянием (Merge Sort)', 'Быстрая сортировка (Quick Sort)', 'Пузырьковая сортировка (Bubble Sort)', 'Сортировка выбором (Selection Sort)'],
-      correctAnswer: [0, 1], points: 3, manualReview: false,
-      explanationKk: 'Merge Sort және Quick Sort орташа жағдайда O(n log n) күрделілікке ие.',
-      explanationRu: 'Merge Sort и Quick Sort в среднем работают за O(n log n).',
-    },
-    {
-      id: 'TJB-I-Q4', assessmentType: 'TJB', variant: 'I', order: 4, type: 'single',
-      topicKk: 'Рекурсия стегі', topicRu: 'Стек вызовов',
-      promptKk: 'Рекурсивті функция шақыруларын сақтау үшін қандай деректер құрылымы қолданылады?',
-      promptRu: 'Какая структура данных используется для хранения вызовов рекурсивной функции?',
-      optionsKk: ['Стек (LIFO)', 'Кезек (FIFO)', 'Байланысқан ағаш', 'Жиын (Set)'],
-      optionsRu: ['Стек (LIFO)', 'Очередь (FIFO)', 'Связанное дерево', 'Множество (Set)'],
-      correctAnswer: 0, points: 2, manualReview: false,
-      explanationKk: 'Шақыру стегі LIFO (Last In, First Out) қағидасымен жұмыс істейді.',
-      explanationRu: 'Стек вызовов работает по принципу LIFO (последним пришёл — первым вышел).',
-    },
-    {
-      id: 'TJB-I-Q5', assessmentType: 'TJB', variant: 'I', order: 5, type: 'single',
-      topicKk: 'Python кодын талдау', topicRu: 'Анализ кода Python',
-      promptKk: 'Төмендегі функция нені есептейді?',
-      promptRu: 'Что вычисляет данная рекурсивная функция?',
-      codeSnippet: 'def mystery(a, b):\n    if b == 0:\n        return 1\n    return a * mystery(a, b - 1)',
-      optionsKk: ['a санының b дәрежесін (a^b)', 'a мен b сандарының көбейтіндісін', 'a мен b сандарының қосындысын', 'b санының факториалын'],
-      optionsRu: ['Степень числа a^b', 'Произведение чисел a и b', 'Сумму чисел a и b', 'Факториал числа b'],
-      correctAnswer: 0, points: 3, manualReview: false,
-      explanationKk: 'Функция a санын b рет өзіне-өзі көбейтеді: a^b.',
-      explanationRu: 'Функция умножает a само на себя b раз: a^b.',
-    },
-    {
-      id: 'TJB-I-Q6', assessmentType: 'TJB', variant: 'I', order: 6, type: 'code_output',
-      topicKk: 'Кодтың нәтижесі', topicRu: 'Вывод программы',
-      promptKk: 'Төмендегі Python коды орындалғанда экранға не шығады? (тек сан)',
-      promptRu: 'Какое число выведет следующий код на Python?',
-      codeSnippet: 'def calc(n):\n    if n == 0:\n        return 0\n    return (n % 10) + calc(n // 10)\n\nprint(calc(247))',
-      correctAnswer: ['13'], points: 3, manualReview: false,
-      explanationKk: 'Цифрлар қосындысы: 7 + 4 + 2 = 13.',
-      explanationRu: 'Сумма цифр числа 247: 7 + 4 + 2 = 13.',
-      placeholderKk: 'Жауапты жазыңыз', placeholderRu: 'Введите число',
-    },
-    {
-      id: 'TJB-I-Q7', assessmentType: 'TJB', variant: 'I', order: 7, type: 'short_text',
-      topicKk: 'Практикалық есеп', topicRu: 'Практическая задача',
-      promptKk: 'Ұзындығы n = 5 элементтен тұратын тізімге көпіршікті сұрыптау (оңтайландырылмаған) жүргізілгенде ең көп дегенде неше жұп салыстыру орындалады? Формула: n * (n - 1) / 2',
-      promptRu: 'Сколько сравнений пар выполнит классическая пузырьковая сортировка для списка длиной n = 5? Формула: n * (n - 1) / 2',
-      correctAnswer: ['10'], points: 3, manualReview: false,
-      explanationKk: '5 * 4 / 2 = 10 салыстыру.',
-      explanationRu: '5 * 4 / 2 = 10 сравнений.',
-      placeholderKk: 'Санды енгізіңіз', placeholderRu: 'Введите число',
-    },
-    {
-      id: 'TJB-I-Q8', assessmentType: 'TJB', variant: 'I', order: 8, type: 'open_explanation',
-      topicKk: 'Алгоритмді түсіндіру', topicRu: 'Объяснение алгоритма',
-      promptKk: 'Таңдау арқылы сұрыптау (Selection Sort) алгоритмінің жұмыс істеу қағидасын кезең-кезеңімен түсіндіріңіз және [9, 3, 6] мысалын көрсетіңіз.',
-      promptRu: 'Пошагово объясните принцип работы сортировки выбором (Selection Sort) на примере массива [9, 3, 6].',
-      correctAnswer: '', points: 4, manualReview: true,
-      placeholderKk: 'Қадамдарды ретімен жазыңыз...', placeholderRu: 'Опишите шаги алгоритма...',
-    },
-    {
-      id: 'TJB-I-Q9', assessmentType: 'TJB', variant: 'I', order: 9, type: 'code_write',
-      topicKk: 'Python программалау', topicRu: 'Программирование на Python',
-      promptKk: 'Фибоначчи тізбегінің n-ші мүшесін (fib(0)=0, fib(1)=1) қайтаратын рекурсивті fib(n) функциясын Python тілінде жазыңыз.',
-      promptRu: 'Напишите на Python рекурсивную функцию fib(n), возвращающую n-е число Фибоначчи (fib(0)=0, fib(1)=1).',
-      correctAnswer: '', points: 4, manualReview: true,
-      placeholderKk: 'def fib(n):\n    ...', placeholderRu: 'def fib(n):\n    ...',
-    },
-    {
-      id: 'TJB-I-Q10', assessmentType: 'TJB', variant: 'I', order: 10, type: 'code_write',
-      topicKk: 'Практикалық есеп / Python', topicRu: 'Практическая задача / Python',
-      promptKk: 'Python тілінде бүтін сандар тізімін өсу ретімен сұрыптайтын bubble_sort(arr) функциясын кіріктірілген sort()/sorted() функцияларын ҚОЛДАНБАЙ жазыңыз.',
-      promptRu: 'Напишите на Python функцию bubble_sort(arr), сортирующую список чисел по возрастанию БЕЗ использования встроенных sort()/sorted().',
-      correctAnswer: '', points: 4, manualReview: true,
-      placeholderKk: 'def bubble_sort(arr):\n    ...', placeholderRu: 'def bubble_sort(arr):\n    ...',
-    },
+  ];
+}
 
-    // ==================== ТЖБ — II НҰСҚА (10 тапсырма = 30 балл) ====================
+/**
+ * 10-сынып ТЖБ — I НҰСҚА (18 тапсырма, 30 балл, 40 минут).
+ * 10class.docx құрылымы мен бағалау дескрипторларына толық сәйкес.
+ */
+function getDefaultTjbVariant1Questions_() {
+  return getDefaultBjbQuestions_().map(function (q) {
+    return mergeObjects_(q, {
+      id: q.id.replace('BJB-I-', 'TJB-I-'),
+      assessmentType: 'TJB',
+      variant: 'I',
+    });
+  });
+}
+
+/**
+ * 10-сынып ТЖБ — II НҰСҚА (18 тапсырма, 30 балл, 40 минут).
+ * I нұсқамен құрылымы, сұрақ саны, балы және қиындығы бірдей,
+ * бірақ мәндері, кодтары және жауап нұсқалары әртүрлі.
+ */
+function getDefaultTjbVariant2Questions_() {
+  return [
+    // --- 1-бөлім. Тест тапсырмалары (8 x 1 = 8 балл) ---
     {
       id: 'TJB-II-Q1', assessmentType: 'TJB', variant: 'II', order: 1, type: 'single',
-      topicKk: 'Рекурсия', topicRu: 'Рекурсия',
-      promptKk: 'Функцияның өз ішінен өзін-өзі қайта шақыру тәсілі программалауда қалай аталады?',
-      promptRu: 'Как в программировании называется вызов функцией самой себя?',
-      optionsKk: ['Рекурсия', 'Инкапсуляция', 'Полиморфизм', 'Агрегация'],
-      optionsRu: ['Рекурсия', 'Инкапсуляция', 'Полиморфизм', 'Агрегация'],
-      correctAnswer: 0, points: 2, manualReview: false,
-      explanationKk: 'Рекурсия — есепті өзінің кішігірім көшірмелеріне бөлу арқылы шешу.',
-      explanationRu: 'Рекурсия — способ решения задачи через вызов функции самой себя.',
+      topicKk: '1-бөлім. Рекурсия', topicRu: 'Раздел 1. Рекурсия',
+      promptKk: '1. Функцияның өз ішінен өзін-өзі қайта шақыру тәсілі қалай аталады?',
+      promptRu: '1. Как называется способ решения задачи, при котором функция вызывает саму себя?',
+      optionsKk: ['Сұрыптау', 'Итерация', 'Рекурсия', 'Синхрондау'],
+      optionsRu: ['Сортировка', 'Итерация', 'Рекурсия', 'Синхронизация'],
+      correctAnswer: 2, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: C — Рекурсия.',
+      explanationRu: 'Правильный ответ: C — Рекурсия.',
     },
     {
       id: 'TJB-II-Q2', assessmentType: 'TJB', variant: 'II', order: 2, type: 'single',
-      topicKk: 'Сұрыптау алгоритмдері', topicRu: 'Алгоритмы сортировки',
-      promptKk: '[8, 4, 6, 2] тізімін өсу ретімен көпіршікті сұрыптау (Bubble sort) арқылы БІРІНШІ толық өткеннен кейін тізім қандай күйде болады?',
-      promptRu: 'Каким станет список [8, 4, 6, 2] после ПЕРВОГО полного прохода пузырьковой сортировки по возрастанию?',
-      optionsKk: ['[4, 6, 2, 8]', '[2, 4, 6, 8]', '[4, 2, 6, 8]', '[8, 6, 4, 2]'],
-      optionsRu: ['[4, 6, 2, 8]', '[2, 4, 6, 8]', '[4, 2, 6, 8]', '[8, 6, 4, 2]'],
-      correctAnswer: 0, points: 2, manualReview: false,
-      explanationKk: 'Бірінші өтуде ең үлкен элемент 8 соңына ауысады: [4, 6, 2, 8].',
-      explanationRu: 'После первого прохода наибольший элемент 8 окажется в конце: [4, 6, 2, 8].',
+      topicKk: '1-бөлім. Рекурсия', topicRu: 'Раздел 1. Рекурсия',
+      promptKk: '2. Python тілінде рекурсия шексіз жалғасып кетсе қандай қате шығады?',
+      promptRu: '2. Какая ошибка возникает в Python при бесконечной рекурсии?',
+      optionsKk: ['ValueError', 'RecursionError', 'IndexError', 'TypeError'],
+      optionsRu: ['ValueError', 'RecursionError', 'IndexError', 'TypeError'],
+      correctAnswer: 1, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: B — RecursionError.',
+      explanationRu: 'Правильный ответ: B — RecursionError.',
     },
     {
-      id: 'TJB-II-Q3', assessmentType: 'TJB', variant: 'II', order: 3, type: 'multiple',
-      topicKk: 'Сұрыптау алгоритмдері', topicRu: 'Алгоритмы сортировки',
-      promptKk: 'Қай сұрыптау алгоритмдерінің ең нашар жағдайдағы уақыттық күрделілігі O(n²) болады? (Бірнеше жауап)',
-      promptRu: 'Какие алгоритмы сортировки имеют сложность O(n²) в худшем случае? (Несколько ответов)',
-      optionsKk: ['Көпіршікті сұрыптау (Bubble Sort)', 'Кірістіру арқылы сұрыптау (Insertion Sort)', 'Таңдау арқылы сұрыптау (Selection Sort)', 'Біріктіру арқылы сұрыптау (Merge Sort)'],
-      optionsRu: ['Пузырьковая сортировка (Bubble Sort)', 'Сортировка вставками (Insertion Sort)', 'Сортировка выбором (Selection Sort)', 'Сортировка слиянием (Merge Sort)'],
-      correctAnswer: [0, 1, 2], points: 3, manualReview: false,
-      explanationKk: 'Bubble, Insertion және Selection Sort ең нашар жағдайда O(n²); ал Merge Sort әрқашан O(n log n).',
-      explanationRu: 'Bubble, Insertion и Selection Sort — O(n²), а Merge Sort всегда O(n log n).',
+      id: 'TJB-II-Q3', assessmentType: 'TJB', variant: 'II', order: 3, type: 'single',
+      topicKk: '1-бөлім. Python / Рекурсия', topicRu: 'Раздел 1. Python / Рекурсия',
+      promptKk: '3. Төмендегі кодтың нәтижесі қандай?',
+      promptRu: '3. Каков результат выполнения следующего кода?',
+      codeSnippet: 'def g(n):\n    if n <= 1:\n        return 1\n    return n * g(n - 1)\n\nprint(g(4))',
+      optionsKk: ['12', '16', '24', '10'],
+      optionsRu: ['12', '16', '24', '10'],
+      correctAnswer: 2, points: 1, manualReview: false,
+      explanationKk: 'g(4) = 4 * 3 * 2 * 1 = 24.',
+      explanationRu: 'g(4) = 4 * 3 * 2 * 1 = 24.',
     },
     {
       id: 'TJB-II-Q4', assessmentType: 'TJB', variant: 'II', order: 4, type: 'single',
-      topicKk: 'Python / Рекурсия', topicRu: 'Python / Рекурсия',
-      promptKk: 'Python тіліндегі әдепкі рекурсия тереңдігінің шектеуін (limit) қай модуль арқылы көруге болады?',
-      promptRu: 'С помощью какого модуля в Python можно узнать или изменить лимит глубины рекурсии?',
-      optionsKk: ['sys (sys.getrecursionlimit())', 'math', 'random', 'datetime'],
-      optionsRu: ['sys (sys.getrecursionlimit())', 'math', 'random', 'datetime'],
-      correctAnswer: 0, points: 2, manualReview: false,
-      explanationKk: 'sys модулінде getrecursionlimit() және setrecursionlimit() функциялары бар.',
-      explanationRu: 'В модуле sys находятся функции getrecursionlimit() и setrecursionlimit().',
+      topicKk: '1-бөлім. Сұрыптау алгоритмдері', topicRu: 'Раздел 1. Алгоритмы сортировки',
+      promptKk: '4. Өсу ретімен көпіршік сұрыптаудың (Bubble sort) бірінші толық өтімінен кейін тізімнің соңына қандай элемент түседі?',
+      promptRu: '4. Какой элемент окажется в конце списка после первого полного прохода пузырьковой сортировки по возрастанию?',
+      optionsKk: ['Орташа элемент', 'Ең кіші элемент', 'Екінші элемент', 'Ең үлкен элемент'],
+      optionsRu: ['Средний элемент', 'Наименьший элемент', 'Второй элемент', 'Наибольший элемент'],
+      correctAnswer: 3, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: D — Ең үлкен элемент соңына жылжиды.',
+      explanationRu: 'Правильный ответ: D — Наибольший элемент перемещается в конец.',
     },
     {
       id: 'TJB-II-Q5', assessmentType: 'TJB', variant: 'II', order: 5, type: 'single',
-      topicKk: 'Python кодын талдау', topicRu: 'Анализ кода Python',
-      promptKk: 'Төмендегі функция нені есептейді?',
-      promptRu: 'Что вычисляет данная рекурсивная функция?',
-      codeSnippet: 'def check(arr):\n    if len(arr) == 0:\n        return 0\n    return arr[0] + check(arr[1:])',
-      optionsKk: ['Тізім элементтерінің қосындысын', 'Тізімдегі ең үлкен элементті', 'Тізімнің ұзындығын', 'Тізім элементтерінің көбейтіндісін'],
-      optionsRu: ['Сумму элементов списка', 'Максимальный элемент списка', 'Длину списка', 'Произведение элементов списка'],
-      correctAnswer: 0, points: 3, manualReview: false,
-      explanationKk: 'Әр қадамда бірінші элемент arr[0] қалған бөліктің қосындысына қосылады.',
-      explanationRu: 'На каждом шаге первый элемент прибавляется к сумме оставшейся части списка.',
+      topicKk: '1-бөлім. Сұрыптау алгоритмдері', topicRu: 'Раздел 1. Алгоритмы сортировки',
+      promptKk: '5. Кірістіру арқылы сұрыптау (Insertion sort) қалай жұмыс істейді?',
+      promptRu: '5. Как работает сортировка вставками (Insertion sort)?',
+      optionsKk: [
+        'Әр жаңа элементті алдыңғы сұрыпталған бөліктегі өз орнына орналастырады',
+        'Тізімді кездейсоқ араластырады',
+        'Ең үлкен элементті өшіріп отырады',
+        'Тек жұп индексті элементтерді салыстырады',
+      ],
+      optionsRu: [
+        'Вставляет каждый новый элемент на своё место в уже отсортированную часть',
+        'Случайно перемешивает список',
+        'Удаляет наибольший элемент',
+        'Сравнивает только элементы с чётными индексами',
+      ],
+      correctAnswer: 0, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: A — әр элемент сұрыпталған бөліктегі орнына кірістіріледі.',
+      explanationRu: 'Правильный ответ: A — каждый элемент вставляется на нужное место.',
     },
     {
-      id: 'TJB-II-Q6', assessmentType: 'TJB', variant: 'II', order: 6, type: 'code_output',
-      topicKk: 'Кодтың нәтижесі', topicRu: 'Вывод программы',
-      promptKk: 'Төмендегі Python коды орындалғанда экранға не шығады? (тек сан)',
-      promptRu: 'Какое число выведет следующий код на Python?',
-      codeSnippet: 'def step(n):\n    if n <= 1:\n        return 1\n    return 2 * step(n - 1)\n\nprint(step(5))',
-      correctAnswer: ['16'], points: 3, manualReview: false,
-      explanationKk: 'step(5) = 2 * 2 * 2 * 2 * 1 = 16.',
-      explanationRu: 'step(5) = 2^4 = 16.',
-      placeholderKk: 'Жауапты жазыңыз', placeholderRu: 'Введите число',
+      id: 'TJB-II-Q6', assessmentType: 'TJB', variant: 'II', order: 6, type: 'single',
+      topicKk: '1-бөлім. Сұрыптау', topicRu: 'Раздел 1. Сортировка',
+      promptKk: '6. [9, 3, 6, 2] тізімін кему ретімен сұрыптағандағы нәтиже қайсы?',
+      promptRu: '6. Каков результат сортировки списка [9, 3, 6, 2] по убыванию?',
+      optionsKk: ['[2, 3, 6, 9]', '[9, 6, 3, 2]', '[9, 3, 6, 2]', '[6, 9, 3, 2]'],
+      optionsRu: ['[2, 3, 6, 9]', '[9, 6, 3, 2]', '[9, 3, 6, 2]', '[6, 9, 3, 2]'],
+      correctAnswer: 1, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: B — [9, 6, 3, 2].',
+      explanationRu: 'Правильный ответ: B — [9, 6, 3, 2].',
     },
     {
-      id: 'TJB-II-Q7', assessmentType: 'TJB', variant: 'II', order: 7, type: 'short_text',
-      topicKk: 'Практикалық есеп', topicRu: 'Практическая задача',
-      promptKk: 'Ұзындығы n = 6 элементтен тұратын тізімге көпіршікті сұрыптау (оңтайландырылмаған) жүргізілгенде ең көп дегенде неше жұп салыстыру орындалады? Формула: n * (n - 1) / 2',
-      promptRu: 'Сколько сравнений пар выполнит классическая пузырьковая сортировка для списка длиной n = 6? Формула: n * (n - 1) / 2',
-      correctAnswer: ['15'], points: 3, manualReview: false,
-      explanationKk: '6 * 5 / 2 = 15 салыстыру.',
-      explanationRu: '6 * 5 / 2 = 15 сравнений.',
-      placeholderKk: 'Санды енгізіңіз', placeholderRu: 'Введите число',
+      id: 'TJB-II-Q7', assessmentType: 'TJB', variant: 'II', order: 7, type: 'single',
+      topicKk: '1-бөлім. Python', topicRu: 'Раздел 1. Python',
+      promptKk: '7. Python тіліндегі sorted(b, reverse=True) командасы не істейді?',
+      promptRu: '7. Что делает команда sorted(b, reverse=True) в Python?',
+      optionsKk: [
+        'b тізімін өсу ретімен орнында сұрыптайды',
+        'b тізімінен кему ретімен сұрыпталған жаңа тізім қайтарады',
+        'b тізімінің бірінші элементін өшіреді',
+        'Тізімнің қосындысын табады',
+      ],
+      optionsRu: [
+        'Сортирует b по возрастанию на месте',
+        'Возвращает новый список, отсортированный по убыванию',
+        'Удаляет первый элемент списка b',
+        'Находит сумму элементов списка',
+      ],
+      correctAnswer: 1, points: 1, manualReview: false,
+      explanationKk: 'Дұрыс жауап: B — кему ретімен сұрыпталған жаңа тізім қайтарады.',
+      explanationRu: 'Правильный ответ: B — возвращает новый список, отсортированный по убыванию.',
     },
     {
-      id: 'TJB-II-Q8', assessmentType: 'TJB', variant: 'II', order: 8, type: 'open_explanation',
-      topicKk: 'Алгоритмді түсіндіру', topicRu: 'Объяснение алгоритма',
-      promptKk: 'Кірістіру арқылы сұрыптау (Insertion Sort) алгоритмінің жұмыс істеу қағидасын кезең-кезеңімен түсіндіріңіз және [8, 2, 5] мысалын көрсетіңіз.',
-      promptRu: 'Пошагово объясните принцип работы сортировки вставками (Insertion Sort) на примере массива [8, 2, 5].',
-      correctAnswer: '', points: 4, manualReview: true,
-      placeholderKk: 'Қадамдарды ретімен жазыңыз...', placeholderRu: 'Опишите шаги алгоритма...',
+      id: 'TJB-II-Q8', assessmentType: 'TJB', variant: 'II', order: 8, type: 'single',
+      topicKk: '1-бөлім. Python', topicRu: 'Раздел 1. Python',
+      promptKk: '8. print(b.sort()) командасы экранға қандай мән шығарады?',
+      promptRu: '8. Какое значение выведет на экран команда print(b.sort())?',
+      optionsKk: ['Сұрыпталған тізімді', '0', 'None', 'Тізімнің ұзындығын'],
+      optionsRu: ['Отсортированный список', '0', 'None', 'Длину списка'],
+      correctAnswer: 2, points: 1, manualReview: false,
+      explanationKk: 'b.sort() тізімді орнында өзгертіп, әрқашан None қайтарады.',
+      explanationRu: 'b.sort() сортирует список на месте и всегда возвращает None.',
+    },
+
+    // --- 2-бөлім. Қысқаша жауап беріңіз (4 x 1 = 4 балл) ---
+    {
+      id: 'TJB-II-Q9', assessmentType: 'TJB', variant: 'II', order: 9, type: 'open_explanation',
+      topicKk: '2-бөлім. Қысқаша жауап', topicRu: 'Раздел 2. Краткий ответ',
+      promptKk: '9. Рекурсивті функциядағы базалық жағдай дегеніміз не? Өз сөзіңізбен жазыңыз.',
+      promptRu: '9. Что такое базовый случай в рекурсивной функции? Напишите своими словами.',
+      correctAnswer: '', points: 1, manualReview: true,
+      explanationKk: 'Үлгі жауап: Рекурсияны тоқтатып, дайын нәтиже қайтаратын ең қарапайым шарт.',
+      explanationRu: 'Пример ответа: Простейшее условие, при котором рекурсия останавливается.',
+      placeholderKk: 'Жауабыңызды қысқаша жазыңыз...', placeholderRu: 'Напишите краткий ответ...',
     },
     {
-      id: 'TJB-II-Q9', assessmentType: 'TJB', variant: 'II', order: 9, type: 'code_write',
-      topicKk: 'Python программалау', topicRu: 'Программирование на Python',
-      promptKk: '1-ден n-ге дейінгі барлық натурал сандардың қосындысын рекурсия арқылы табатын sum_to_n(n) функциясын Python тілінде жазыңыз.',
-      promptRu: 'Напишите на Python рекурсивную функцию sum_to_n(n), вычисляющую сумму всех натуральных чисел от 1 до n.',
-      correctAnswer: '', points: 4, manualReview: true,
-      placeholderKk: 'def sum_to_n(n):\n    ...', placeholderRu: 'def sum_to_n(n):\n    ...',
+      id: 'TJB-II-Q10', assessmentType: 'TJB', variant: 'II', order: 10, type: 'open_explanation',
+      topicKk: '2-бөлім. Қысқаша жауап', topicRu: 'Раздел 2. Краткий ответ',
+      promptKk: '10. Рекурсия мен цикл (for/while) арасындағы бір негізгі айырмашылықты жазыңыз.',
+      promptRu: '10. Укажите одно основное отличие между рекурсией и циклом (for/while).',
+      correctAnswer: '', points: 1, manualReview: true,
+      explanationKk: 'Үлгі жауап: Рекурсия функцияны қайта шақыру арқылы стекті пайдаланады, ал цикл шарт орындалғанша бір блокты қайталайды.',
+      explanationRu: 'Пример ответа: Рекурсия вызывает саму себя и использует стек вызовов, а цикл повторяет блок кода по условию.',
+      placeholderKk: 'Жауабыңызды қысқаша жазыңыз...', placeholderRu: 'Напишите краткий ответ...',
     },
     {
-      id: 'TJB-II-Q10', assessmentType: 'TJB', variant: 'II', order: 10, type: 'code_write',
-      topicKk: 'Практикалық есеп / Python', topicRu: 'Практическая задача / Python',
-      promptKk: 'Python тілінде бүтін сандар тізімін өсу ретімен сұрыптайтын selection_sort(arr) функциясын кіріктірілген sort()/sorted() функцияларын ҚОЛДАНБАЙ жазыңыз.',
-      promptRu: 'Напишите на Python функцию selection_sort(arr), сортирующую список чисел по возрастанию БЕЗ использования встроенных sort()/sorted().',
-      correctAnswer: '', points: 4, manualReview: true,
-      placeholderKk: 'def selection_sort(arr):\n    ...', placeholderRu: 'def selection_sort(arr):\n    ...',
+      id: 'TJB-II-Q11', assessmentType: 'TJB', variant: 'II', order: 11, type: 'open_explanation',
+      topicKk: '2-бөлім. Қысқаша жауап', topicRu: 'Раздел 2. Краткий ответ',
+      promptKk: '11. Өсу ретімен және кему ретімен сұрыптаудың айырмашылығы қандай?',
+      promptRu: '11. В чём разница между сортировкой по возрастанию и по убыванию?',
+      correctAnswer: '', points: 1, manualReview: true,
+      explanationKk: 'Үлгі жауап: Өсу ретінде кішіден үлкенге, кему ретінде үлкеннен кішіге қарай орналасады.',
+      explanationRu: 'Пример ответа: По возрастанию — от меньшего к большему, по убыванию — от большего к меньшему.',
+      placeholderKk: 'Жауабыңызды қысқаша жазыңыз...', placeholderRu: 'Напишите краткий ответ...',
+    },
+    {
+      id: 'TJB-II-Q12', assessmentType: 'TJB', variant: 'II', order: 12, type: 'open_explanation',
+      topicKk: '2-бөлім. Қысқаша жауап', topicRu: 'Раздел 2. Краткий ответ',
+      promptKk: '12. Бастапқы тізімді өзгертпей сақтап қалу қажет болса, sorted(a) немесе a.sort() командаларының қайсысын таңдар едіңіз? Неліктен?',
+      promptRu: '12. Какую команду (sorted(a) или a.sort()) выбрать, если нужно сохранить исходный список без изменений? Почему?',
+      correctAnswer: '', points: 1, manualReview: true,
+      explanationKk: 'Үлгі жауап: sorted(a), себебі ол жаңа сұрыпталған тізім қайтарып, бастапқы тізімді өзгертпейді.',
+      explanationRu: 'Пример ответа: sorted(a), так как она возвращает новый список и не изменяет исходный.',
+      placeholderKk: 'Жауабыңызды жазыңыз...', placeholderRu: 'Напишите ваш ответ...',
+    },
+
+    // --- 3-бөлім. Кодты талдау (3 + 3 = 6 балл) ---
+    {
+      id: 'TJB-II-Q13A', assessmentType: 'TJB', variant: 'II', order: 13, type: 'code_output',
+      topicKk: '3-бөлім. Кодты талдау (13а)', topicRu: 'Раздел 3. Анализ кода (13а)',
+      promptKk: '13-тапсырма (а). Берілген код орындалғанда экранға шығатын нәтижені жазыңыз (тек сан):',
+      promptRu: 'Задание 13 (а). Запишите результат, который выведет на экран следующий код (только число):',
+      codeSnippet: 'def calc(n):\n    if n == 0:\n        return 0\n    return n + calc(n - 1)\n\nprint(calc(5))',
+      correctAnswer: ['15'], points: 1, manualReview: false,
+      explanationKk: 'calc(5) = 5 + 4 + 3 + 2 + 1 + 0 = 15.',
+      explanationRu: 'calc(5) = 5 + 4 + 3 + 2 + 1 + 0 = 15.',
+      placeholderKk: 'Мысалы: 15', placeholderRu: 'Например: 15',
+    },
+    {
+      id: 'TJB-II-Q13B', assessmentType: 'TJB', variant: 'II', order: 14, type: 'open_explanation',
+      topicKk: '3-бөлім. Кодты талдау (13ә)', topicRu: 'Раздел 3. Анализ кода (13ә)',
+      promptKk: '13-тапсырма (ә). calc(5) функциясы calc(0) шақыруына дейін қандай мәндермен шақырылады?',
+      promptRu: 'Задание 13 (б). С какими значениями вызывается функция calc(5) до вызова calc(0)?',
+      codeSnippet: 'def calc(n):\n    if n == 0:\n        return 0\n    return n + calc(n - 1)\n\nprint(calc(5))',
+      correctAnswer: '', points: 1, manualReview: true,
+      explanationKk: 'Үлгі жауап: calc(5), calc(4), calc(3), calc(2), calc(1), calc(0).',
+      explanationRu: 'Пример ответа: calc(5), calc(4), calc(3), calc(2), calc(1), calc(0).',
+      placeholderKk: 'Мысалы: calc(5), calc(4), ...', placeholderRu: 'Например: calc(5), calc(4), ...',
+    },
+    {
+      id: 'TJB-II-Q13C', assessmentType: 'TJB', variant: 'II', order: 15, type: 'open_explanation',
+      topicKk: '3-бөлім. Кодты талдау (13б)', topicRu: 'Раздел 3. Анализ кода (13б)',
+      promptKk: '13-тапсырма (б). Бұл функцияның тоқтау шарты (базалық жағдайы) қай жолда берілген?',
+      promptRu: 'Задание 13 (в). В какой строке указано условие остановки (базовый случай) этой функции?',
+      codeSnippet: 'def calc(n):\n    if n == 0:\n        return 0\n    return n + calc(n - 1)\n\nprint(calc(5))',
+      correctAnswer: '', points: 1, manualReview: true,
+      explanationKk: 'Үлгі жауап: if n == 0: return 0 жолы (2–3 жолдар).',
+      explanationRu: 'Пример ответа: строка if n == 0: return 0 (строки 2–3).',
+      placeholderKk: 'Жолды немесе шартты жазыңыз...', placeholderRu: 'Укажите строку или условие...',
+    },
+    {
+      id: 'TJB-II-Q14', assessmentType: 'TJB', variant: 'II', order: 16, type: 'code_output',
+      topicKk: '3-бөлім. Көпіршік сұрыптау', topicRu: 'Раздел 3. Пузырьковая сортировка',
+      promptKk: '14-тапсырма. Берілген тізімге өсу ретімен көпіршік сұрыптаудың БІР толық өтімін орындаңыз. Бір өтімде тізімнің басынан соңына дейін көршілес элементтер салыстырылады. Бір өтімнен кейінгі тізім қандай болады?',
+      promptRu: 'Задание 14. Выполните ОДИН полный проход пузырьковой сортировки по возрастанию. Каким станет список после одного прохода?',
+      codeSnippet: 'b = [6, 3, 5, 2]\n# Бір толық өтімнен кейінгі тізім қандай болады?',
+      correctAnswer: ['[3, 5, 2, 6]'], points: 3, manualReview: false,
+      explanationKk: '6 мен 3 → [3, 6, 5, 2]; 6 мен 5 → [3, 5, 6, 2]; 6 мен 2 → [3, 5, 2, 6].',
+      explanationRu: '6 и 3 → [3, 6, 5, 2]; 6 и 5 → [3, 5, 6, 2]; 6 и 2 → [3, 5, 2, 6].',
+      placeholderKk: 'Мысалы: [3, 5, 2, 6]', placeholderRu: 'Например: [3, 5, 2, 6]',
+    },
+
+    // --- 4-бөлім. Практикалық программалау есептері (5 + 7 = 12 балл) ---
+    {
+      id: 'TJB-II-Q15', assessmentType: 'TJB', variant: 'II', order: 17, type: 'code_write',
+      topicKk: '4-бөлім. Рекурсия (Python)', topicRu: 'Раздел 4. Рекурсия (Python)',
+      promptKk: '15-тапсырма. n натурал саны берілген. n санының факториалын (n! = 1 * 2 * ... * n) рекурсивті функция арқылы есептейтін Python бағдарламасын жазыңыз. Тоқтау шарты міндетті түрде болуы керек. Мысалы: n = 5 → 120.',
+      promptRu: 'Задание 15. Дано натуральное число n. Напишите программу на Python, которая вычисляет факториал n (n! = 1 * 2 * ... * n) с помощью рекурсивной функции. Обязательно укажите условие остановки. Пример: n = 5 → 120.',
+      correctAnswer: '', points: 5, manualReview: true,
+      explanationKk: 'Үлгі шешім:\ndef fact(n):\n    if n <= 1:\n        return 1\n    return n * fact(n - 1)\nn = int(input("n = "))\nprint(fact(n))',
+      explanationRu: 'Пример решения:\ndef fact(n):\n    if n <= 1:\n        return 1\n    return n * fact(n - 1)\nn = int(input("n = "))\nprint(fact(n))',
+      placeholderKk: 'def fact(n):\n    if n <= 1:\n        return 1\n    ...', placeholderRu: 'def fact(n):\n    if n <= 1:\n        return 1\n    ...',
+    },
+    {
+      id: 'TJB-II-Q16', assessmentType: 'TJB', variant: 'II', order: 18, type: 'code_write',
+      topicKk: '4-бөлім. Сұрыптау (Python)', topicRu: 'Раздел 4. Сортировка (Python)',
+      promptKk: '16-тапсырма. Берілген [9, 2, 7, 4, 1] тізімін көпіршік сұрыптау (Bubble sort) алгоритмі арқылы өсу ретімен орналастырыңыз. Дайын sort() немесе sorted() әдістерін қолдануға болмайды. Бағдарлама соңында сұрыпталған тізімді экранға шығарыңыз.',
+      promptRu: 'Задание 16. Отсортируйте список [9, 2, 7, 4, 1] по возрастанию с помощью пузырьковой сортировки (Bubble sort). Нельзя использовать встроенные sort() или sorted(). Выведите отсортированный список на экран.',
+      correctAnswer: '', points: 7, manualReview: true,
+      explanationKk: 'Үлгі шешім:\nb = [9, 2, 7, 4, 1]\nn = len(b)\nfor i in range(n - 1):\n    for j in range(n - 1 - i):\n        if b[j] > b[j + 1]:\n            b[j], b[j + 1] = b[j + 1], b[j]\nprint(b)  # [1, 2, 4, 7, 9]',
+      explanationRu: 'Пример решения:\nb = [9, 2, 7, 4, 1]\nn = len(b)\nfor i in range(n - 1):\n    for j in range(n - 1 - i):\n        if b[j] > b[j + 1]:\n            b[j], b[j + 1] = b[j + 1], b[j]\nprint(b)  # [1, 2, 4, 7, 9]',
+      placeholderKk: 'b = [9, 2, 7, 4, 1]\nn = len(b)\n...', placeholderRu: 'b = [9, 2, 7, 4, 1]\nn = len(b)\n...',
     },
   ];
 }
@@ -1767,8 +2029,8 @@ function appendLog_(attemptId, fullName, className, assessmentType, variant, eve
 
 function calcGrade_(pct) {
   const s = getSettingsMap_();
-  const g5 = Number(s.grade5Min || 85);
-  const g4 = Number(s.grade4Min || 65);
+  const g5 = Number(s.grade5Min || 87);
+  const g4 = Number(s.grade4Min || 67);
   const g3 = Number(s.grade3Min || 40);
   if (pct >= g5) return '5';
   if (pct >= g4) return '4';
