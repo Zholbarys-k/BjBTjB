@@ -384,3 +384,12 @@ export async function adminDeleteTeacher(adminToken: string, teacherId: string) 
     message?: string;
   }>('adminDeleteTeacher', { adminToken, teacherId });
 }
+
+export async function adminClearLogs(adminToken: string) {
+  return postApi<{
+    ok: boolean;
+    logs?: AntiCheatLog[];
+    error?: string;
+    message?: string;
+  }>('adminClearLogs', { adminToken });
+}

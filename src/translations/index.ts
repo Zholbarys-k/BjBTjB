@@ -274,6 +274,9 @@ export const translations = {
     sortSubject: 'Пән бойынша',
     gradeFilterLabel: 'Сынып деңгейі',
     noTasksForSubjectGrade: 'Бұл пән мен сынып үшін тапсырмалар әлі қосылмаған.',
+    clearLogsBtn: 'Бетті тазалау',
+    clearLogsConfirm: 'Античитинг журналындағы барлық жазбаларды өшіруге сенімдісіз бе?',
+    logsCleared: 'Античитинг журналы тазаланды!',
   },
   ru: {
     brandSubtitle: 'Платформа онлайн-оценивания для школьников',
@@ -548,6 +551,9 @@ export const translations = {
     sortSubject: 'По предмету',
     gradeFilterLabel: 'Параллель',
     noTasksForSubjectGrade: 'Для выбранного предмета и класса задания пока не добавлены.',
+    clearLogsBtn: 'Очистить журнал',
+    clearLogsConfirm: 'Вы уверены, что хотите удалить все записи журнала античитинга?',
+    logsCleared: 'Журнал античитинга очищен!',
   },
 } as const;
 

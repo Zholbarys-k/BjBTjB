@@ -242,6 +242,7 @@ function doPost(e) {
       'adminUpdateSettings', 'adminSaveQuestion', 'adminDeleteQuestion',
       'adminResetQuestions', 'adminSaveSubject', 'adminDeleteSubject',
       'adminSaveClass', 'adminDeleteClass', 'adminSaveTeacher', 'adminDeleteTeacher',
+      'adminClearLogs',
     ];
     if (writeActions.indexOf(action) !== -1) {
       lockAcquired = lock.tryLock(15000);
@@ -335,6 +336,9 @@ function doPost(e) {
 
       case 'adminDeleteTeacher':
         return jsonResponse_(handleAdminDeleteTeacher_(body));
+
+      case 'adminClearLogs':
+        return jsonResponse_(handleAdminClearLogs_(body));
 
       default:
         return jsonResponse_({ ok: false, error: 'UNKNOWN_ACTION', message: 'Белгісіз әрекет: ' + action });
@@ -1757,6 +1761,25 @@ function handleAdminDeleteTeacher_(body) {
   if (!existing) return { ok: false, error: 'NOT_FOUND' };
   sheet.deleteRow(existing._rowIndex);
   return { ok: true, teachers: getTeachersSanitized_(), serverTime: nowIso_() };
+}
+
+function handleAdminClearLogs_(body) {
+  const session = requireSession_(body.adminToken, false);
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.LOGS);
+  if (!sheet || sheet.getLastRow() <= 1) {
+    return { ok: true, logs: [], serverTime: nowIso_() };
+  }
+  if (session.role === 'admin' || session.assignedClasses.indexOf('*') !== -1) {
+    sheet.deleteRows(2, sheet.getLastRow() - 1);
+    return { ok: true, logs: [], serverTime: nowIso_() };
+  }
+  const rows = readTable_(sheet);
+  for (var i = rows.length - 1; i >= 0; i--) {
+    if (session.assignedClasses.indexOf(rows[i].className) !== -1) {
+      sheet.deleteRow(rows[i]._rowIndex);
+    }
+  }
+  return { ok: true, logs: [], serverTime: nowIso_() };
 }
 
 // ======================= QUESTIONS HELPERS =======================

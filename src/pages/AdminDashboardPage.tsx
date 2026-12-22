@@ -26,6 +26,7 @@ import { ModalDialog } from '../components/ModalDialog';
 import { StatusBadge } from '../components/StatusBadge';
 import { useLanguage } from '../hooks/useLanguage';
 import {
+  adminClearLogs,
   adminDeleteAttempt,
   adminDeleteClass,
   adminDeleteQuestion,
@@ -655,6 +656,24 @@ export function AdminDashboardPage({
     if (res.ok && res.teachers) setTeachers(res.teachers);
   };
 
+  const handleClearLogs = async () => {
+    if (!window.confirm(t('clearLogsConfirm'))) return;
+    setSavingEntity(true);
+    try {
+      const res = await adminClearLogs(adminToken);
+      if (res.ok) {
+        setLogs([]);
+        showToast(t('logsCleared'));
+      } else {
+        setError(res.message || t('connectionFail'));
+      }
+    } catch {
+      setError(t('connectionFail'));
+    } finally {
+      setSavingEntity(false);
+    }
+  };
+
   const handleLogoutClick = async () => {
     try {
       await adminLogout(adminToken);
@@ -1073,50 +1092,67 @@ export function AdminDashboardPage({
 
           {/* TAB 2: ANTI-CHEAT LOGS */}
           {tab === 'logs' && (
-            logs.length === 0 ? (
-              <div className="surface-card rounded-2xl p-10 text-center text-sm font-medium text-[var(--text-muted)]">
-                {t('emptyLogs')}
+            <div className="space-y-4">
+              <div className="no-print surface-card flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4">
+                <span className="text-sm font-bold text-[var(--text-primary)]">
+                  {t('adminTabLogs')} ({logs.length})
+                </span>
+                <button
+                  type="button"
+                  disabled={logs.length === 0 || savingEntity}
+                  onClick={() => void handleClearLogs()}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 text-xs font-extrabold text-rose-700 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-45 dark:text-rose-300 cursor-pointer"
+                >
+                  {savingEntity ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+                  {t('clearLogsBtn')}
+                </button>
               </div>
-            ) : (
-              <div tabIndex={0} role="region" aria-label={t('adminTabLogs')} className="responsive-table-wrapper">
-                <table className="responsive-table">
-                  <thead>
-                    <tr>
-                      <th>Уақыт / Время</th>
-                      <th>{t('colName')}</th>
-                      <th>{t('colClass')}</th>
-                      <th>Event</th>
-                      <th>Details</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {logs.map((l) => (
-                      <tr key={l.logId}>
-                        <td data-label="Time" className="whitespace-nowrap font-mono text-xs">
-                          {formatDateTime(l.timestamp, lang)}
-                        </td>
-                        <th data-label={t('colName')} className="text-xs font-bold">
-                          {l.fullName || '—'}
-                        </th>
-                        <td data-label={t('colClass')} className="text-xs">{l.className || '—'}</td>
-                        <td data-label="Event">
-                          <span className={`inline-flex rounded-lg px-2 py-0.5 font-mono text-xs font-bold ${
-                            l.eventType.includes('violation') || l.eventType.includes('tab_switch') || l.eventType.includes('lockout') || l.eventType.includes('reopen')
-                              ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
-                              : 'bg-slate-500/10 text-[var(--text-secondary)]'
-                          }`}>
-                            {l.eventType}
-                          </span>
-                        </td>
-                        <td data-label="Details" className="text-xs text-[var(--text-secondary)]">
-                          {l.details}
-                        </td>
+
+              {logs.length === 0 ? (
+                <div className="surface-card rounded-2xl p-10 text-center text-sm font-medium text-[var(--text-muted)]">
+                  {t('emptyLogs')}
+                </div>
+              ) : (
+                <div tabIndex={0} role="region" aria-label={t('adminTabLogs')} className="responsive-table-wrapper">
+                  <table className="responsive-table">
+                    <thead>
+                      <tr>
+                        <th>Уақыт / Время</th>
+                        <th>{t('colName')}</th>
+                        <th>{t('colClass')}</th>
+                        <th>Event</th>
+                        <th>Details</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )
+                    </thead>
+                    <tbody>
+                      {logs.map((l) => (
+                        <tr key={l.logId}>
+                          <td data-label="Time" className="whitespace-nowrap font-mono text-xs">
+                            {formatDateTime(l.timestamp, lang)}
+                          </td>
+                          <th data-label={t('colName')} className="text-xs font-bold">
+                            {l.fullName || '—'}
+                          </th>
+                          <td data-label={t('colClass')} className="text-xs">{l.className || '—'}</td>
+                          <td data-label="Event">
+                            <span className={`inline-flex rounded-lg px-2 py-0.5 font-mono text-xs font-bold ${
+                              l.eventType.includes('violation') || l.eventType.includes('tab_switch') || l.eventType.includes('lockout') || l.eventType.includes('reopen')
+                                ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                                : 'bg-slate-500/10 text-[var(--text-secondary)]'
+                            }`}>
+                              {l.eventType}
+                            </span>
+                          </td>
+                          <td data-label="Details" className="text-xs text-[var(--text-secondary)]">
+                            {l.details}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           )}
 
           {/* TAB 3: BLOCKED STUDENTS */}
