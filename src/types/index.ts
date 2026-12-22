@@ -1,0 +1,195 @@
+export type Language = 'kk' | 'ru';
+
+export type AssessmentType = 'BJB' | 'TJB';
+
+export type VariantType = 'I' | 'II';
+
+export type AttemptStatus =
+  | 'in_progress'
+  | 'completed'
+  | 'auto_submitted'
+  | 'violation'
+  | 'pending_review';
+
+export type QuestionType =
+  | 'single'
+  | 'multiple'
+  | 'short_text'
+  | 'code_output'
+  | 'open_explanation'
+  | 'code_write';
+
+export interface PublicConfig {
+  bjbOpen: boolean;
+  tjbOpen: boolean;
+  bjbDurationMin: number;
+  tjbDurationMin: number;
+  bjbAccessEnabled: boolean;
+  tjbAccessEnabled: boolean;
+  showScoreToStudent: boolean;
+  showAnswersToStudent: boolean;
+  grade5Min: number;
+  grade4Min: number;
+  grade3Min: number;
+  platformTitle: string;
+  subjectKk: string;
+  subjectRu: string;
+  bjbQuestionCount: number;
+  tjbQuestionCount: number;
+  bjbMaxScore: number;
+  tjbMaxScore: number;
+  adminConfigured: boolean;
+}
+
+export interface StudentQuestion {
+  id: string;
+  assessmentType: AssessmentType;
+  variant: VariantType;
+  order: number;
+  type: QuestionType;
+  topicKk: string;
+  topicRu: string;
+  promptKk: string;
+  promptRu: string;
+  codeSnippet: string;
+  optionsKk: string[];
+  optionsRu: string[];
+  points: number;
+  manualReview: boolean;
+  placeholderKk?: string;
+  placeholderRu?: string;
+}
+
+export interface AdminQuestion extends StudentQuestion {
+  correctAnswer: number | number[] | string | string[];
+  explanationKk: string;
+  explanationRu: string;
+}
+
+export type AnswerValue = number | number[] | string;
+
+export interface ActiveAttempt {
+  attemptId: string;
+  sessionToken: string;
+  fullName: string;
+  className: string;
+  subject: string;
+  assessmentType: AssessmentType;
+  variant: VariantType;
+  status: AttemptStatus;
+  startedAt: string;
+  expiresAt: string;
+  durationMin: number;
+  maxScore: number;
+  violationCount: number;
+}
+
+export interface StudentReviewItem {
+  id: string;
+  promptKk: string;
+  promptRu: string;
+  studentAnswer: AnswerValue | undefined;
+  correctAnswer: number | number[] | string | string[];
+  explanationKk: string;
+  explanationRu: string;
+  points: number;
+  earned: number | undefined;
+  manualReview: boolean;
+}
+
+export interface SubmissionSummary {
+  attemptId: string;
+  fullName: string;
+  className: string;
+  assessmentType: AssessmentType;
+  variant: VariantType;
+  status: AttemptStatus;
+  violationReason: string;
+  startedAt: string;
+  finishedAt: string;
+  durationSec: number;
+  showScore: boolean;
+  showAnswers: boolean;
+  autoScore?: number;
+  manualScore?: number;
+  totalScore?: number;
+  maxScore?: number;
+  percentage?: number;
+  grade?: string;
+  review?: StudentReviewItem[];
+}
+
+export interface AdminAttempt {
+  attemptId: string;
+  studentKey: string;
+  fullName: string;
+  className: string;
+  subject: string;
+  assessmentType: AssessmentType;
+  variant: VariantType;
+  status: AttemptStatus;
+  answers: Record<string, AnswerValue>;
+  questionTimes: Record<string, number>;
+  autoScores: Record<string, number>;
+  manualScores: Record<string, number>;
+  autoScore: number;
+  manualScore: number;
+  totalScore: number;
+  maxScore: number;
+  percentage: number;
+  grade: string;
+  startedAt: string;
+  expiresAt: string;
+  finishedAt: string;
+  durationSec: number;
+  violationCount: number;
+  violationReason: string;
+  lastHeartbeatAt: string;
+  userAgent: string;
+  unlockedAt: string;
+  teacherComment: string;
+}
+
+export interface AntiCheatLog {
+  logId: string;
+  attemptId: string;
+  fullName: string;
+  className: string;
+  assessmentType: string;
+  variant: string;
+  eventType: string;
+  details: string;
+  timestamp: string;
+  userAgent: string;
+}
+
+export interface AdminStats {
+  totalAttempts: number;
+  completed: number;
+  pendingReview: number;
+  violations: number;
+  inProgress: number;
+  autoSubmitted: number;
+  avgPercentage: number;
+}
+
+export type AppView =
+  | 'landing'
+  | 'access_code'
+  | 'register'
+  | 'exam'
+  | 'complete'
+  | 'admin_login'
+  | 'admin_dashboard';
+
+export interface LocalExamSnapshot {
+  attempt: ActiveAttempt;
+  questions: StudentQuestion[];
+  answers: Record<string, AnswerValue>;
+  questionTimes: Record<string, number>;
+  currentIndex: number;
+  serverTimeOffsetMs: number;
+  pendingSync: boolean;
+  cleanlyExited: boolean;
+  violationCount: number;
+}
